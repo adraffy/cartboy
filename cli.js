@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Load a Game Boy game onto the cartridge in a connected ModRetro Chromatic.
 // Run it without arguments for help. All the USB work is done by ModRetro's own
-// chromatic-cli, which has to be installed separately. See README.md.
+// chromatic-cli, which npm installs alongside this.
 
 const HELP = `Usage: chromatic-cart <game.gb or game.gbc> [--yes]
        chromatic-cart <game.gb or game.gbc> --try [seconds]
@@ -9,6 +9,7 @@ const HELP = `Usage: chromatic-cart <game.gb or game.gbc> [--yes]
        chromatic-cart verify <game.gb or game.gbc>
        chromatic-cart info
        chromatic-cart reset
+       chromatic-cart activate
 
 Loads a game onto the cartridge in your Chromatic, replacing what is there.
 It shows you what is on the cartridge and asks before erasing it.
@@ -17,6 +18,7 @@ It shows you what is on the cartridge and asks before erasing it.
   verify           see whether the cartridge holds this version of a game
   info             show what is on the cartridge, without changing it
   reset            restart the Chromatic
+  activate         let this computer write cartridges, with the code from ModRetro
   help             show this
 
   --yes            don't ask, just replace it
@@ -26,22 +28,20 @@ const SEE_HELP = 'Run "chromatic-cart help" to see how to use it.';
 
 const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { existsSync, readFileSync, realpathSync, statSync } = require('node:fs');
-const { basename, delimiter, join, resolve } = require('node:path');
+const { existsSync, readFileSync, statSync } = require('node:fs');
+const { basename, resolve } = require('node:path');
 const { createInterface } = require('node:readline/promises');
+const { Writable } = require('node:stream');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { styleText } = require('node:util');
 
-const TOOL = findTool();
+const TOOL = process.env.CHROMATIC_CLI || findTool();
 
-// Looks in $CHROMATIC_CLI, then in node_modules, then for a global install.
 function findTool() {
-    if (process.env.CHROMATIC_CLI) return process.env.CHROMATIC_CLI;
     try {
         return require.resolve('@modretro/chromatic-cli/bin/chromatic-cli.cjs');
     } catch {
-        const found = (process.env.PATH ?? '').split(delimiter).map(folder => join(folder, 'chromatic-cli')).find(file => existsSync(file));
-        return found && realpathSync(found);
+        return '';
     }
 }
 
@@ -49,6 +49,10 @@ function findTool() {
 const color = (name, text, stream = process.stdout) => styleText(name, text, { stream });
 
 class Stop extends Error {}
+function cancel(message) {
+    console.log(message);
+    process.exitCode = 1;
+}
 const stop = message => { throw new Stop(message); };
 const CODEX_BYTES = 4 << 20;
 const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${bytes / (1 << 20)} MB`;
@@ -56,7 +60,7 @@ const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${by
 function readOptions(args) {
     const [command] = args;
     if (!args.length || command === 'help' || args.includes('--help') || args.includes('-h')) return { command: 'help' };
-    if (command === 'info' || command === 'reset') {
+    if (['info', 'reset', 'activate'].includes(command)) {
         if (args.length > 1) stop(`Use ${command} on its own.\n${SEE_HELP}`);
         return { command };
     }
@@ -197,13 +201,31 @@ async function waitForRestart() {
     return false;
 }
 
-async function ask(question) {
-    const lines = createInterface({ input: process.stdin, output: process.stdout });
+// Gives back what was typed, or nothing after Ctrl-C or Ctrl-D.
+async function readLine(question, { hidden = false } = {}) {
+    const nowhere = new Writable({ write: (chunk, encoding, done) => done() });
+    const lines = createInterface({ input: process.stdin, output: hidden ? nowhere : process.stdout, terminal: true });
     const closed = new Promise(done => lines.once('close', () => done(null)));
-    const answer = await Promise.race([lines.question(question), closed]);
+    const typed = lines.question(hidden ? '' : question);
+    if (hidden) process.stdout.write(question);  // only now, when the terminal has stopped showing keys
+    const answer = await Promise.race([typed, closed]);
     lines.close();
-    if (answer === null) console.log();         // Ctrl-C or Ctrl-D
-    return /^y(es)?$/i.test(answer?.trim() ?? '');
+    if (hidden || answer === null) console.log();
+    return answer?.trim() ?? '';
+}
+
+const ask = async question => /^y(es)?$/i.test(await readLine(question));
+
+// The code goes straight to chromatic-cli. It is never shown or saved here.
+async function activate() {
+    console.log('This lets this computer write cartridges. Use the activation code that came with your Chromatic.');
+    const code = await readLine('Activation code (hidden as you type): ', { hidden: true });
+    if (!code) return cancel('Stopped. Nothing was activated.');
+    if (!/^[^\s-]\S*$/.test(code)) stop('That does not look like an activation code. Nothing was activated.');
+    const result = await chromatic('activate', code);
+    if (result.ok) return console.log(color('green', 'Done. This computer can write cartridges now.'));
+    if (result.error?.code === 'activation.rejected') stop('ModRetro did not accept that code. Check it and try again.');
+    stop(`That did not work: ${reason(result).replaceAll(code, '(your code)')}`);
 }
 
 // For commands that write nothing. The Chromatic stays listed for a moment before it
@@ -268,11 +290,7 @@ async function load(rom, yes) {
     console.log(`\n  On the cartridge now:  ${old}${same ? ' (this same version)' : ''}`);
     console.log(`  Will be replaced with: ${rom.title}, ${size(rom.bytes)}\n`);
     if (!isUsualChip(rom.chip)) console.log(`${color('yellow', UNUSUAL_CHIP)}\n`);
-    if (!yes && !await ask(`${color('yellow', `Erase ${old}? There is no way to get it back from the cartridge.`)} [y/N] `)) {
-        console.log('Stopped. Nothing was erased.');
-        process.exitCode = 1;
-        return;
-    }
+    if (!yes && !await ask(`${color('yellow', `Erase ${old}? There is no way to get it back from the cartridge.`)} [y/N] `)) return cancel('Stopped. Nothing was erased.');
 
     if (!await waitForRestart()) stop('The Chromatic did not come back after restarting. Nothing was erased. Switch it off and on, then try again.');
     console.log(color('yellow', 'Don\'t unplug the Chromatic or switch it off.'));
@@ -281,7 +299,7 @@ async function load(rom, yes) {
         chromatic('write-homebrew', rom.file, '--expect-sha256', rom.sha256));
     if (!write.ok) {
         const { code = '', message = '', details } = write.error ?? {};
-        if (/developer.mode/i.test(code + message)) stop('This computer is not activated for writing cartridges. Open ModRetro\'s Chromatic Firmware Updater,\npress Cmd-I (Ctrl-I on Windows), enter the code that came with the Chromatic, quit the updater and try again.');
+        if (/developer.mode/i.test(code + message)) stop('This computer is not activated for writing cartridges. Nothing was erased.\nRun "chromatic-cart activate" with the code that came with the Chromatic, then try again.');
         stop(`The write failed: ${reason(write)}${details?.phase ? `, while ${details.phase}` : ''}\nThe cartridge may be half written. Run the same command again to finish the job.`);
     }
 
@@ -298,7 +316,8 @@ async function main() {
     if (options.command === 'help') return console.log(HELP);
     const rom = options.file && readRom(options.file);
     if (options.command === 'check') return check(rom);
-    if (!TOOL || !existsSync(TOOL)) stop('ModRetro\'s chromatic-cli is missing. Install it with:\n  npm install --global @modretro/chromatic-cli@1.2.1');
+    if (!TOOL || !existsSync(TOOL)) stop(`ModRetro's chromatic-cli is missing. Run "npm install" in ${__dirname}`);
+    if (options.command === 'activate') return process.stdin.isTTY ? activate() : stop('Run this in a terminal, so it can ask for the code.');
     if (!options.command && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
     const device = await findChromatic();

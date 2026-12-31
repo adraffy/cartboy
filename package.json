@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Load Game Boy homebrew onto the rewritable cartridge in a ModRetro Chromatic",
-  "bin": { "chromatic-cart": "cart.js" },
-  "scripts": { "test": "node --test test/cart.test.js" },
+  "bin": { "chromatic-cart": "cli.js" },
+  "scripts": { "test": "node --test test/cli.test.js" },
+  "dependencies": { "@modretro/chromatic-cli": "1.2.1" },
   "engines": { "node": ">=22.13" }
 }

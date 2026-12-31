@@ -16,6 +16,11 @@ function answer(ok, result, error) {
 const good = result => answer(true, result, null);
 const bad = (code, message, details) => answer(false, null, { code, message, details });
 
+if (command === 'activate') {
+    if (args[0] === 'GOOD-CODE') good({ activated: true });
+    if (args[0] === 'OFFLINE') bad('activation.failed', `Could not activate features: /activations/${args[0]} timed out`);
+    bad('activation.rejected', 'The activation code was rejected.');
+}
 fs.appendFileSync(join(FAKE_DIR, 'log'), [command, ...args].join(' ') + '\n');
 if (FAKE_MODE === 'restarting' && !fs.existsSync(restart)) fs.writeFileSync(restart, String(Date.now() + 1500));
 const restarting = fs.existsSync(restart) && Date.now() < Number(fs.readFileSync(restart, 'utf8'));

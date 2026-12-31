@@ -6,8 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { join } = require('node:path');
 
-const CART = join(__dirname, '../cart.js');
-const FAKE = join(__dirname, 'fake-cli.cjs');
+const CLI = join(__dirname, '../cli.js');
+const FAKE = join(__dirname, 'fake-chromatic.cjs');
+const RUNTIME = process.env.RUNTIME || process.execPath;     // RUNTIME=bun tests it with Bun
 const EXPECT = '/usr/bin/expect';               // types the answers in a real terminal
 
 // A file with nothing in it but a correct header.
@@ -30,8 +31,8 @@ async function run({ env = {}, mode = '', old = OLD, game = NEW, name = 'game.gb
     const dir = fs.mkdtempSync(join(os.tmpdir(), 'chromatic-cart-'));
     fs.writeFileSync(join(dir, 'cart'), old);
     fs.writeFileSync(join(dir, name), game);
-    const [program, options] = answer === undefined ? [process.execPath, [CART, ...args]]
-        : [EXPECT, ['-c', `set timeout 30\nspawn -noecho {${process.execPath}} {${CART}} {${name}}\nexpect -re {N\\] }\nsend "${answer}"\nexpect eof\nexit [lindex [wait] 3]`]];
+    const [program, options] = answer === undefined ? [RUNTIME, [CLI, ...args]]
+        : [EXPECT, ['-c', `set timeout 30\nspawn -noecho {${RUNTIME}} {${CLI}} ${args.map(arg => `{${arg}}`).join(' ')}\nexpect -re {N\\] |type\\): }\nsend -- "${answer}"\nexpect eof\nexit [lindex [wait] 3]`]];
     const child = spawn(program, options, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TERM: 'xterm-256color', NO_COLOR: undefined, NODE_DISABLE_COLORS: undefined, FORCE_COLOR: undefined, CHROMATIC_CLI: FAKE, FAKE_DIR: dir, FAKE_MODE: mode, ...env } });
     let output = '', errors = '';
     child.stdout.on('data', data => output += data);
@@ -160,6 +161,9 @@ describe('chromatic-cart', { concurrency: true }, () => {
     refuses('verify with nothing readable', { args: ['verify', 'game.gbc'], mode: 'blank' }, /nothing readable/);
     refuses('verify without a game', { args: ['verify'] }, /Which game\?/);
     refuses('verify with --yes', { args: ['verify', 'game.gbc', '--yes'] }, /doesn't take --yes or --try/);
+    refuses('activate with nobody there to type', { args: ['activate'] }, /Run this in a terminal, so/);
+    refuses('a code typed where it would be saved', { args: ['activate', 'SOME-CODE'] }, /Use activate on its own/);
+    refuses('chromatic-cli is missing', { args: ['info'], env: { CHROMATIC_CLI: '/nowhere' } }, /chromatic-cli is missing/);
     refuses('info and reset with anything else', { args: ['info', 'game.gbc'] }, /Use info on its own/);
     refuses('reset with no Chromatic', { mode: 'none', args: ['reset'] }, /No Chromatic found/);
 
@@ -188,7 +192,7 @@ describe('chromatic-cart', { concurrency: true }, () => {
 
     test('computer not activated', async () => {
         const { code, output, cart } = await run({ mode: 'inactive', args: yes });
-        assert.match(output, /not activated/);
+        assert.match(output, /not activated.*Nothing was erased\.\nRun "chromatic-cart activate"/);
         assert.equal(code, 1);
         assert.deepEqual(cart, OLD);
     });
@@ -232,6 +236,25 @@ describe('chromatic-cart', { concurrency: true }, () => {
             assert.match(output, /Writing BIG\.\.\. 0 s/);
             assert.doesNotMatch(output, /usually/);
             assert.equal(code, 0);
+        });
+        const activate = answer => run({ args: ['activate'], answer });
+        test('activate passes the code on without showing it', async () => {
+            const { code, output } = await activate('GOOD-CODE\\r');
+            assert.match(output, /Done\. This computer can write/);
+            assert.doesNotMatch(output, /GOOD/);
+            assert.equal(code, 0);
+        });
+        for (const [name, answer, message] of [
+            ['a wrong code', 'WRONG\\r', /did not accept that code/],
+            ['a failure that repeats the code', 'OFFLINE\\r', /\/activations\/\(your code\) timed out/],
+            ['something that is not a code', '--help\\r', /does not look like/],
+            ['nothing', '\\r', /Nothing was activated/],
+            ['Ctrl-C', '\\003', /Nothing was activated/],
+        ]) test(`activate with ${name}`, async () => {
+            const { code, output } = await activate(answer);
+            assert.match(output, message);
+            assert.doesNotMatch(output, /WRONG|OFFLINE|--help/);
+            assert.equal(code, 1);
         });
         for (const [key, answer] of Object.entries({ n: 'n\\r', Enter: '\\r', 'Ctrl-C': '\\003', 'Ctrl-D': '\\004' })) refuses(`${key} stops`, { answer }, /Stopped\. Nothing was erased/);
     });
