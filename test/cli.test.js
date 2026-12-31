@@ -177,6 +177,13 @@ describe('cartboy', { concurrency: true }, () => {
             assert.equal(files.filter(file => file.endsWith('.png.opened')).length, 1, files.join());
             assert.equal(code, 0);
         });
+        for (const [args, times] of [[[], 2], [['--up', '4'], 4], [['--up', '1', 'a.png'], 1], [['a.png', '--open', '--up', '16'], 16]]) test(`screenshot ${args.join(' ')} is ${times} times the size`, async () => {
+            const { code, files } = await run({ args: ['screenshot', ...args], env });
+            assert.ok(files.includes(`times-${times}`), files.join());
+            assert.equal(files.filter(file => file.endsWith('.png')).length, 1);
+            assert.equal(code, 0);
+        });
+        for (const up of [[], ['0'], ['17'], ['2.5'], ['-1'], ['big'], ['a.png']]) refuses(`screenshot --up ${up}`, { args: ['screenshot', '--up', ...up], env }, /whole number from 1 to 16/);
         test('screenshot leaves the picture closed unless asked', async () => {
             const { files } = await run({ args: ['screenshot'], env });
             assert.ok(!files.some(file => file.endsWith('.opened')), files.join());

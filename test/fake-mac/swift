@@ -1,5 +1,6 @@
 #!/bin/sh
-# Stands in for "swift screenshot.swift <file.png>". $FAKE_MODE picks what goes wrong.
+# Stands in for "swift screenshot.swift <file.png> <times>". $FAKE_MODE picks what goes wrong.
+# It leaves a file named after the size it was asked for.
 case "$FAKE_MODE" in
     no-camera) exit 3 ;;
     not-allowed) exit 4 ;;
@@ -8,3 +9,4 @@ case "$FAKE_MODE" in
     broken) echo 'it broke' >&2; exit 1 ;;
 esac
 echo picture > "$2"
+touch "$FAKE_DIR/times-$3"

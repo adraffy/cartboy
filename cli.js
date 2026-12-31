@@ -39,6 +39,7 @@ const HELP = {
         ['info', 'show what is on the cartridge'],
         ['screenshot [picture.png]', 'save a picture of the screen (Mac only)'],
         ['screenshot --open', 'the same, then open it'],
+        ['screenshot --up 4', '4x the Game Boy\'s 160x144 (normally 2x)'],
         ['reset', 'restart it'],
         ['activate', 'let this computer write cartridges'],
     ],
@@ -50,7 +51,7 @@ function showHelp() {
         lines.push('', color('bold', group));
         for (const [command, meaning] of commands) {
             // Words to type as they are in cyan, the parts to fill in without color.
-            const words = command.split(' ').map(word => /^(\[|.*\.gbc$)/.test(word) ? word : color('cyan', word)).join(' ');
+            const words = command.split(' ').map(word => /^(\[|\d|.*\.gbc$)/.test(word) ? word : color('cyan', word)).join(' ');
             lines.push(`  ${color('dim', 'cartboy')} ${words}${' '.repeat(26 - command.length)}${meaning}`);
         }
     }
@@ -77,10 +78,18 @@ function readOptions(args) {
         return { command };
     }
     if (command === 'screenshot') {
-        const open = args.includes('--open');
-        const [file = `chromatic-${timestamp()}.png`, ...rest] = args.slice(1).filter(arg => arg !== '--open');
-        if (rest.length || file.startsWith('-')) stop(`screenshot only takes a file name and --open.\n${SEE_HELP}`);
-        return { command, open, picture: resolve(file) };
+        const options = { command, open: false, times: 2 }, files = [];
+        for (args.shift(); args.length;) {
+            const arg = args.shift();
+            if (arg === '--open') options.open = true;
+            else if (arg === '--up') {
+                options.times = Number(args.shift());
+                if (!Number.isInteger(options.times) || options.times < 1 || options.times > 16) stop('--up needs a whole number from 1 to 16, like --up 4.');
+            } else files.push(arg);
+        }
+        const [file = `chromatic-${timestamp()}.png`, ...rest] = files;
+        if (rest.length || file.startsWith('-')) stop(`screenshot only takes a file name, --open and --up.\n${SEE_HELP}`);
+        return { ...options, picture: resolve(file) };
     }
     const options = { yes: false, seconds: 0 };
     if (command === 'check' || command === 'verify') options.command = args.shift();
@@ -295,8 +304,8 @@ function checkPicture(file) {
     if (spawnSync('xcode-select', ['-p']).status !== 0) stop('Screenshots need Apple\'s command line tools. Install them with:\n  xcode-select --install');
 }
 
-async function screenshot(file, open) {
-    const { status, output, errors } = await run('swift', [join(__dirname, 'screenshot.swift'), file]);
+async function screenshot({ picture: file, open, times }) {
+    const { status, output, errors } = await run('swift', [join(__dirname, 'screenshot.swift'), file, String(times)]);
     if (status === 3) stop('The Chromatic\'s camera is not showing up. Unplug it, plug it back in and try again.');
     if (status === 4) stop('macOS is not letting this app use cameras. Allow it in System Settings, under Privacy & Security > Camera, then try again.');
     if (status === 6) stop('macOS would not let this app ask to use the camera. Run the same command in the Terminal app.');
@@ -370,7 +379,7 @@ async function main() {
     if (options.command === 'info') await showInfo(device.player);
     else if (options.command === 'reset') await restart();
     else if (options.command === 'verify') await verify(rom);
-    else if (options.command === 'screenshot') await screenshot(options.picture, options.open);
+    else if (options.command === 'screenshot') await screenshot(options);
     else await (options.seconds ? tryOut(rom, options.seconds) : load(rom, options.yes));
 }
 

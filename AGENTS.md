@@ -46,7 +46,7 @@ test/fake-mac/           stands in for swift, xcode-select and open, the same wa
 Learned from a real one with `chromatic-cli` 1.2.1:
 
 - Every command restarts it. It stays listed for about 0.1 s, then for about a second only its USB bridge shows, which looks the same as switched off. Hence `waitForRestart()`, and `chromaticAgain()` for commands that write nothing.
-- When it runs a cartridge, it is also a USB camera showing its own screen. `screenshot.swift` finds it by ModRetro's USB vendor number, so it can't pick another camera. From an agent's shell, macOS can refuse the camera without asking anyone, so the user has to run `cartboy screenshot` in their own terminal.
+- When it runs a cartridge, it is also a USB camera showing its own screen. `screenshot.swift` finds it by ModRetro's USB vendor number, so it can't pick another camera. The camera sends the 160x144 screen doubled, with every second column blended, so the script keeps only the exact pixels. From an agent's shell, macOS can refuse the camera without asking anyone, so the user has to run `cartboy screenshot` in their own terminal.
 - While a game streams to it, it is called "Chromatic Game Streaming", its player number becomes 15 and the camera goes away. So don't use the player number to find it again.
 - `write-homebrew` doesn't report progress, and took about 31 s for 64 KB. That is why there is a timer and not a progress bar.
 - Headers are compared by both checksums. The global one alone can't tell apart two games whose headers differ but whose bytes add up the same.

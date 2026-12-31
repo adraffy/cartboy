@@ -42,7 +42,7 @@ If you already entered the code in ModRetro's Chromatic Firmware Updater, skip t
 | `cartboy check game.gbc` | Looks a game file over for problems, without a Chromatic |
 | `cartboy verify game.gbc` | Says whether the cartridge holds this version of the game |
 | `cartboy info` | Shows what is on the cartridge |
-| `cartboy screenshot` | Saves the Chromatic's screen as a PNG, in this folder or where you say. Add `--open` to open it. Mac only |
+| `cartboy screenshot` | Saves the Chromatic's screen as a PNG, in this folder or where you say. `--open` opens it, and `--up 4` makes it 4 times the Game Boy's 160×144 instead of 2. Mac only |
 | `cartboy reset` | Restarts the Chromatic |
 
 ## Good to know
