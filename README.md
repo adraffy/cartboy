@@ -24,6 +24,12 @@ This installs cartboy and ModRetro's tool:
 npm install --global github:adraffy/cartboy
 ```
 
+Or with [Bun](https://bun.sh), though the command itself still runs on Node:
+
+```bash
+bun install --global github:adraffy/cartboy
+```
+
 Then activate the computer, once. It asks for the code, passes it to ModRetro's tool and doesn't keep it:
 
 ```bash
@@ -72,7 +78,7 @@ These go after the game you are loading.
 git clone https://github.com/adraffy/cartboy.git
 ```
 
-In that folder, `npm install` gets ModRetro's tool, and `npm link` makes your copy the one that `cartboy` runs. [Bun](https://bun.sh) works too: run `bun install`, then `bun cli.js` in place of `cartboy`.
+In that folder, `npm install` gets ModRetro's tool, and `npm link` makes your copy the one that `cartboy` runs. Bun works too, without Node: run `bun install`, then `bun cli.js` in place of `cartboy`.
 
 `npm test` runs everything against a pretend Chromatic, so it needs no console and touches nothing. `RUNTIME=bun npm test` does the same with Bun.
 
