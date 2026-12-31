@@ -26,13 +26,16 @@ Run both test commands before calling work done.
 
 ```
 cli.js                   the whole program
+screenshot.swift         takes one picture from the Chromatic's camera, for cartboy screenshot
 test/cli.test.js         runs cli.js as a user would; expect(1) types the answers
 test/fake-chromatic.cjs  stands in for chromatic-cli; $FAKE_MODE picks what goes wrong
+test/fake-mac/           stands in for swift, xcode-select and open, the same way
 ```
 
 ## Conventions
 
 - Plain CommonJS with no build step, on Node 22.13+ and Bun. `chromatic-cli` is the only dependency. Don't copy its files into this repo: it has no open license.
+- `$CHROMATIC_CLI` runs another copy of `chromatic-cli`. The tests use it to swap in the pretend one.
 - Messages are short and plain, and say what to do next. A failure before the write says that nothing was erased.
 - Problems go through `stop()`: stderr, first line red, exit code 1. Help and results go to stdout.
 - Colors and the timer only appear in a terminal. Use `color()`, which also respects `NO_COLOR`.
@@ -43,6 +46,7 @@ test/fake-chromatic.cjs  stands in for chromatic-cli; $FAKE_MODE picks what goes
 Learned from a real one with `chromatic-cli` 1.2.1:
 
 - Every command restarts it. It stays listed for about 0.1 s, then for about a second only its USB bridge shows, which looks the same as switched off. Hence `waitForRestart()`, and `chromaticAgain()` for commands that write nothing.
-- While a game streams to it, it is called "Chromatic Game Streaming" and its player number becomes 15. So don't use the player number to find it again.
+- When it runs a cartridge, it is also a USB camera showing its own screen. `screenshot.swift` finds it by ModRetro's USB vendor number, so it can't pick another camera. From an agent's shell, macOS can refuse the camera without asking anyone, so the user has to run `cartboy screenshot` in their own terminal.
+- While a game streams to it, it is called "Chromatic Game Streaming", its player number becomes 15 and the camera goes away. So don't use the player number to find it again.
 - `write-homebrew` doesn't report progress, and took about 31 s for 64 KB. That is why there is a timer and not a progress bar.
 - Headers are compared by both checksums. The global one alone can't tell apart two games whose headers differ but whose bytes add up the same.

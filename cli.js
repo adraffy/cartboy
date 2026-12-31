@@ -3,33 +3,12 @@
 // Run it without arguments for help. All the USB work is done by ModRetro's own
 // chromatic-cli, which npm installs alongside this.
 
-const HELP = `Usage: cartboy <game.gb or game.gbc> [--yes]
-       cartboy <game.gb or game.gbc> --try [seconds]
-       cartboy check <game.gb or game.gbc>
-       cartboy verify <game.gb or game.gbc>
-       cartboy info
-       cartboy reset
-       cartboy activate
-
-Loads a game onto the cartridge in your Chromatic, replacing what is there.
-It shows you what is on the cartridge and asks before erasing it.
-
-  check            look a game file over, without a Chromatic
-  verify           see whether the cartridge holds this version of a game
-  info             show what is on the cartridge, without changing it
-  reset            restart the Chromatic
-  activate         let this computer write cartridges, with the code from ModRetro
-  help             show this
-
-  --yes            don't ask, just replace it
-  --try [seconds]  play the game on the Chromatic without writing it (default 120)`;
-
 const SEE_HELP = 'Run "cartboy help" to see how to use it.';
 
 const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { existsSync, readFileSync, statSync } = require('node:fs');
-const { basename, resolve } = require('node:path');
+const { basename, dirname, join, resolve } = require('node:path');
 const { createInterface } = require('node:readline/promises');
 const { Writable } = require('node:stream');
 const { setTimeout: sleep } = require('node:timers/promises');
@@ -48,6 +27,37 @@ function findTool() {
 // Plain text when the output isn't a terminal, or when NO_COLOR is set.
 const color = (name, text, stream = process.stdout) => styleText(name, text, { stream });
 
+const HELP = {
+    Games: [
+        ['game.gbc', 'put it on the cartridge (asks first)'],
+        ['game.gbc --yes', 'the same, without asking'],
+        ['game.gbc --try [seconds]', 'play it without writing it (120 s)'],
+        ['check game.gbc', 'look the file over, no Chromatic needed'],
+        ['verify game.gbc', 'see if the cartridge holds this version'],
+    ],
+    Chromatic: [
+        ['info', 'show what is on the cartridge'],
+        ['screenshot [picture.png]', 'save a picture of the screen (Mac only)'],
+        ['screenshot --open', 'the same, then open it'],
+        ['reset', 'restart it'],
+        ['activate', 'let this computer write cartridges'],
+    ],
+};
+
+function showHelp() {
+    const lines = [`${color(['bold', 'green'], 'cartboy')} puts Game Boy games on a ModRetro Chromatic cartridge.`];
+    for (const [group, commands] of Object.entries(HELP)) {
+        lines.push('', color('bold', group));
+        for (const [command, meaning] of commands) {
+            // Words to type as they are in cyan, the parts to fill in without color.
+            const words = command.split(' ').map(word => /^(\[|.*\.gbc$)/.test(word) ? word : color('cyan', word)).join(' ');
+            lines.push(`  ${color('dim', 'cartboy')} ${words}${' '.repeat(26 - command.length)}${meaning}`);
+        }
+    }
+    lines.push('', color('dim', 'Games are .gb or .gbc files. More at https://github.com/adraffy/cartboy'));
+    console.log(lines.join('\n'));
+}
+
 class Stop extends Error {}
 function cancel(message) {
     console.log(message);
@@ -57,12 +67,20 @@ const stop = message => { throw new Stop(message); };
 const CODEX_BYTES = 4 << 20;
 const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${bytes / (1 << 20)} MB`;
 
+const timestamp = () => new Date().toLocaleString('sv').replace(/\D/g, '').replace(/(?=.{6}$)/, '-');
+
 function readOptions(args) {
     const [command] = args;
     if (!args.length || command === 'help' || args.includes('--help') || args.includes('-h')) return { command: 'help' };
     if (['info', 'reset', 'activate'].includes(command)) {
         if (args.length > 1) stop(`Use ${command} on its own.\n${SEE_HELP}`);
         return { command };
+    }
+    if (command === 'screenshot') {
+        const open = args.includes('--open');
+        const [file = `chromatic-${timestamp()}.png`, ...rest] = args.slice(1).filter(arg => arg !== '--open');
+        if (rest.length || file.startsWith('-')) stop(`screenshot only takes a file name and --open.\n${SEE_HELP}`);
+        return { command, open, picture: resolve(file) };
     }
     const options = { yes: false, seconds: 0 };
     if (command === 'check' || command === 'verify') options.command = args.shift();
@@ -131,17 +149,22 @@ function check(rom) {
     console.log(notes.length ? color('yellow', notes.join('\n')) : color('green', 'No problems found. This only looks at the file, so play it to be sure.'));
 }
 
+async function run(program, args) {
+    const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '', errors = '';
+    child.stdout.setEncoding('utf8').on('data', text => output += text);
+    child.stderr.setEncoding('utf8').on('data', text => errors += text);
+    const status = await new Promise((done, fail) => child.on('close', done).on('error', fail));
+    return { status, output, errors };
+}
+
 // Runs one chromatic-cli command and gives back its JSON answer.
 async function chromatic(...args) {
-    const run = spawn(process.execPath, [TOOL, ...args, '--yes', '--format', 'json'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let answer = '', errors = '';
-    run.stdout.setEncoding('utf8').on('data', text => answer += text);
-    run.stderr.setEncoding('utf8').on('data', text => errors += text);
-    const status = await new Promise((done, fail) => run.on('close', done).on('error', fail));
+    const { status, output, errors } = await run(process.execPath, [TOOL, ...args, '--yes', '--format', 'json']);
     try {
-        return JSON.parse(answer.trim().split('\n').pop());
+        return JSON.parse(output.trim().split('\n').pop());
     } catch {
-        return { ok: false, error: { message: (answer + errors).trim() || `chromatic-cli stopped with exit code ${status}` } };
+        return { ok: false, error: { message: (output + errors).trim() || `chromatic-cli stopped with exit code ${status}` } };
     }
 }
 
@@ -263,6 +286,26 @@ async function showInfo(player) {
     showRows(rows);
 }
 
+// The Chromatic is also a USB camera that shows its own screen. This restarts nothing.
+function checkPicture(file) {
+    if (process.platform !== 'darwin') stop('Screenshots only work on a Mac.');
+    if (!/\.png$/i.test(file)) stop('The picture has to be a .png file.');
+    if (existsSync(file)) stop(`${file} already exists. Pick another name.`);
+    if (!existsSync(dirname(file))) stop(`There is no folder at ${dirname(file)}`);
+    if (spawnSync('xcode-select', ['-p']).status !== 0) stop('Screenshots need Apple\'s command line tools. Install them with:\n  xcode-select --install');
+}
+
+async function screenshot(file, open) {
+    const { status, output, errors } = await run('swift', [join(__dirname, 'screenshot.swift'), file]);
+    if (status === 3) stop('The Chromatic\'s camera is not showing up. Unplug it, plug it back in and try again.');
+    if (status === 4) stop('macOS is not letting this app use cameras. Allow it in System Settings, under Privacy & Security > Camera, then try again.');
+    if (status === 6) stop('macOS would not let this app ask to use the camera. Run the same command in the Terminal app.');
+    if (status === 5) stop('The Chromatic did not send a picture. Close any other app that is using it as a camera and try again.');
+    if (status !== 0) stop(`Could not save the picture: ${(errors + output).trim() || `swift stopped with exit code ${status}`}`);
+    console.log(color('green', `Saved ${file}`));
+    if (open && (await run('open', [file])).status !== 0) stop('It is saved, but macOS could not open it.');
+}
+
 async function verify(rom) {
     const { header } = await readCartridge();
     if (matches(header, rom)) return console.log(color('green', `Yes, the cartridge holds this version of ${rom.title}.`));
@@ -313,18 +356,21 @@ async function load(rom, yes) {
 
 async function main() {
     const options = readOptions(process.argv.slice(2));
-    if (options.command === 'help') return console.log(HELP);
+    if (options.command === 'help') return showHelp();
     const rom = options.file && readRom(options.file);
     if (options.command === 'check') return check(rom);
+    if (options.command === 'screenshot') checkPicture(options.picture);
     if (!TOOL || !existsSync(TOOL)) stop(`ModRetro's chromatic-cli is missing. Run "npm install" in ${__dirname}`);
     if (options.command === 'activate') return process.stdin.isTTY ? activate() : stop('Run this in a terminal, so it can ask for the code.');
     if (!options.command && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
     const device = await findChromatic();
+    if (options.command === 'screenshot' && isStreaming(device)) stop('A game is streaming to the Chromatic, and its camera is off while that lasts.\nScreenshots work when it plays from the cartridge.');
     if (options.command !== 'reset' && isStreaming(device)) stop('A game is streaming to the Chromatic, and this would cut it off. Stop that first.\nIf nothing is streaming, run "cartboy reset" and try again.');
     if (options.command === 'info') await showInfo(device.player);
     else if (options.command === 'reset') await restart();
     else if (options.command === 'verify') await verify(rom);
+    else if (options.command === 'screenshot') await screenshot(options.picture, options.open);
     else await (options.seconds ? tryOut(rom, options.seconds) : load(rom, options.yes));
 }
 

@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "raffy.eth",
   "repository": { "type": "git", "url": "git+https://github.com/adraffy/cartboy.git" },
-  "files": ["cli.js"],
+  "files": ["cli.js", "screenshot.swift"],
   "bin": { "cartboy": "cli.js" },
   "scripts": { "test": "node --test test/cli.test.js" },
   "dependencies": { "@modretro/chromatic-cli": "1.2.1" },

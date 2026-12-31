@@ -1,0 +1,2 @@
+#!/bin/sh
+[ "$FAKE_MODE" != no-tools ]

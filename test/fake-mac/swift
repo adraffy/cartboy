@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for "swift screenshot.swift <file.png>". $FAKE_MODE picks what goes wrong.
+case "$FAKE_MODE" in
+    no-camera) exit 3 ;;
+    not-allowed) exit 4 ;;
+    no-picture) exit 5 ;;
+    cannot-ask) exit 6 ;;
+    broken) echo 'it broke' >&2; exit 1 ;;
+esac
+echo picture > "$2"

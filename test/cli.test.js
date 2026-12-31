@@ -39,7 +39,7 @@ async function run({ env = {}, mode = '', old = OLD, game = NEW, name = 'game.gb
     child.stderr.on('data', data => { output += data; errors += data; });
     const code = await new Promise(done => child.on('close', done));
     const log = join(dir, 'log');
-    const result = { code, output, errors, cart: fs.readFileSync(join(dir, 'cart')), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
+    const result = { code, output, errors, files: fs.readdirSync(dir), cart: fs.readFileSync(join(dir, 'cart')), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
     fs.rmSync(dir, { recursive: true });
     return result;
 }
@@ -161,6 +161,52 @@ describe('cartboy', { concurrency: true }, () => {
     refuses('verify with nothing readable', { args: ['verify', 'game.gbc'], mode: 'blank' }, /nothing readable/);
     refuses('verify without a game', { args: ['verify'] }, /Which game\?/);
     refuses('verify with --yes', { args: ['verify', 'game.gbc', '--yes'] }, /doesn't take --yes or --try/);
+    describe('screenshot', { concurrency: true, skip: process.platform !== 'darwin' && 'needs a Mac' }, () => {
+        const env = { PATH: `${join(__dirname, 'fake-mac')}:${process.env.PATH}` };
+        for (const [args, name] of [[['screenshot'], /^chromatic-\d{8}-\d{6}\.png$/], [['screenshot', 'my game.png'], /^my game\.png$/]]) test(`${args.join(' ')} saves a picture without restarting anything`, async () => {
+            const { code, output, files, log } = await run({ args, env });
+            assert.match(output, /^Saved .*\.png\n$/);
+            assert.equal(files.filter(file => name.test(file)).length, 1, files.join());
+            assert.equal(code, 0);
+            assert.match(log, /^(list-devices .*\n)+$/);
+        });
+        for (const args of [['screenshot', '--open'], ['screenshot', '--open', 'a.png'], ['screenshot', 'a.png', '--open']]) test(`${args.join(' ')} opens the picture`, async () => {
+            const { code, output, files } = await run({ args, env });
+            assert.match(output, /^Saved .*\.png\n$/);
+            assert.equal(files.filter(file => file.endsWith('.png')).length, 1);
+            assert.equal(files.filter(file => file.endsWith('.png.opened')).length, 1, files.join());
+            assert.equal(code, 0);
+        });
+        test('screenshot leaves the picture closed unless asked', async () => {
+            const { files } = await run({ args: ['screenshot'], env });
+            assert.ok(!files.some(file => file.endsWith('.opened')), files.join());
+        });
+        test('screenshot --open says the picture is saved when it cannot be opened', async () => {
+            const { code, output, files } = await run({ mode: 'cannot-open', args: ['screenshot', '--open'], env });
+            assert.match(output, /Saved .*It is saved, but macOS could not open it/s);
+            assert.equal(files.filter(file => file.endsWith('.png')).length, 1);
+            assert.equal(code, 1);
+        });
+        for (const [mode, message] of Object.entries({
+            'no-camera': /camera is not showing up/,
+            'not-allowed': /Privacy & Security > Camera/,
+            'no-picture': /did not send a picture/,
+            'cannot-ask': /in the Terminal app/,
+            broken: /Could not save the picture: it broke/,
+            'no-tools': /xcode-select --install/,
+            streaming: /its camera is off/,
+            none: /No Chromatic found/,
+        })) test(`screenshot with ${mode}`, async () => {
+            const { code, output, files } = await run({ mode, args: ['screenshot'], env });
+            assert.match(output, message);
+            assert.equal(code, 1);
+            assert.ok(!files.some(file => file.endsWith('.png')));
+        });
+        refuses('screenshot over another file', { args: ['screenshot', 'old.png'], name: 'old.png', env }, /old\.png already exists/);
+        refuses('screenshot as something else', { args: ['screenshot', 'game.gbc'], env }, /has to be a \.png/);
+        refuses('screenshot into a missing folder', { args: ['screenshot', 'nowhere/a.png'], env }, /no folder at .*nowhere/);
+        refuses('screenshot with an option', { args: ['screenshot', '--try'], env }, /only takes a file name/);
+    });
     refuses('activate with nobody there to type', { args: ['activate'] }, /Run this in a terminal, so/);
     refuses('a code typed where it would be saved', { args: ['activate', 'SOME-CODE'] }, /Use activate on its own/);
     refuses('chromatic-cli is missing', { args: ['info'], env: { CHROMATIC_CLI: '/nowhere' } }, /chromatic-cli is missing/);
@@ -183,7 +229,7 @@ describe('cartboy', { concurrency: true }, () => {
     refuses('an option but no game', { args: ['--yes'] }, /Which game\?/);
     for (const args of [[], ['help'], ['--help'], ['-h'], ['game.gbc', '--help']]) test(`help is not an error: ${args.join(' ') || 'nothing typed'}`, async () => {
         const { code, output, errors, log } = await run({ args });
-        assert.match(output, /^Usage/);
+        assert.match(output, /^cartboy puts Game Boy games[^]*cartboy game\.gbc --yes +the same[^]*cartboy reset +restart it\n/);
         assert.equal(errors, '');
         assert.equal(code, 0);
         assert.equal(log, '');

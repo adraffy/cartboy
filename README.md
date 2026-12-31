@@ -42,14 +42,16 @@ If you already entered the code in ModRetro's Chromatic Firmware Updater, skip t
 | `cartboy check game.gbc` | Looks a game file over for problems, without a Chromatic |
 | `cartboy verify game.gbc` | Says whether the cartridge holds this version of the game |
 | `cartboy info` | Shows what is on the cartridge |
+| `cartboy screenshot` | Saves the Chromatic's screen as a PNG, in this folder or where you say. Add `--open` to open it. Mac only |
 | `cartboy reset` | Restarts the Chromatic |
 
 ## Good to know
 
 - **Erasing is permanent.** There is no way to copy a game off the cartridge first.
-- Everything that talks to the Chromatic restarts it. Save your game first.
+- Everything that talks to the Chromatic restarts it, except `screenshot`. Save your game first.
 - Quit the Chromatic Firmware Updater before using this. It keeps the USB connection busy.
 - `verify`, and the check after writing, compare the game's header, not every byte.
+- Screenshots work when the game runs from the cartridge, not during `--try`. They need Apple's command line tools (`xcode-select --install`) and permission for your terminal to use cameras. Only the Chromatic's camera is ever used.
 
 ## License
 
