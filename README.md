@@ -29,7 +29,19 @@ npm link
 
 It has been used for real on macOS with an Apple chip. Linux and Windows are untested.
 
+To see what is on the cartridge, or to restart the Chromatic:
+
+```bash
+chromatic-cart info
+```
+
+```bash
+chromatic-cart reset
+```
+
 ## Options
+
+These go after the game.
 
 | Option | What it does |
 |---|---|
@@ -39,7 +51,7 @@ It has been used for real on macOS with an Apple chip. Linux and Windows are unt
 ## Good to know
 
 - **Erasing is permanent.** There is no way to copy a game off the cartridge first.
-- Reading the cartridge restarts the Chromatic, so save your game first.
+- Reading the cartridge restarts the Chromatic, so save your game first. That goes for `info` too.
 - Quit the Chromatic Firmware Updater before using this. It keeps the USB connection busy.
 - The check afterwards compares the two checksums in the cartridge's header with your file. It does not read back the whole game.
 - If `chromatic-cli` is somewhere unusual, put its path in the `CHROMATIC_CLI` environment variable.

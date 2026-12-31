@@ -5,9 +5,14 @@
 
 const HELP = `Usage: chromatic-cart <game.gb or game.gbc> [--yes]
        chromatic-cart <game.gb or game.gbc> --try [seconds]
+       chromatic-cart info
+       chromatic-cart reset
 
 Loads a game onto the cartridge in your Chromatic, replacing what is there.
 It shows you what is on the cartridge and asks before erasing it.
+
+  info             show what is on the cartridge, without changing it
+  reset            restart the Chromatic
 
   --yes            don't ask, just replace it
   --try [seconds]  play the game on the Chromatic without writing it (default 120)`;
@@ -37,6 +42,11 @@ const stop = message => { throw new Stop(message); };
 const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${bytes / (1 << 20)} MB`;
 
 function readOptions(args) {
+    const [command] = args;
+    if (command === 'info' || command === 'reset') {
+        if (args.length > 1) stop(`Use ${command} on its own.\n\n${HELP}`);
+        return { command };
+    }
     const options = { yes: false, seconds: 0 };
     const files = [];
     while (args.length) {
@@ -87,9 +97,16 @@ const matches = (header, rom) => header?.header_checksum === 'valid'
 
 const reason = ({ error }) => `${error?.message ?? 'no reason given'}${error?.code ? ` (${error.code})` : ''}`;
 
-function findPlayer() {
-    const { ok, result, error } = chromatic('list-devices');
-    if (!ok) stop(`Could not look for the Chromatic: ${reason({ error })}`);
+async function findPlayer() {
+    let found;
+    // While the Chromatic restarts it looks switched off, so give it a few seconds.
+    for (let tries = 0; tries < 6; tries++) {
+        if (tries) await sleep(1000);
+        found = chromatic('list-devices');
+        if (!found.ok) stop(`Could not look for the Chromatic: ${reason(found)}`);
+        if (found.result.devices.length || !found.result.unmatched.length) break;
+    }
+    const { result } = found;
     if (result.devices.length > 1) stop('More than one Chromatic is connected. Unplug the others first.');
     if (result.devices.length) return result.devices[0].player;
     stop(result.unmatched.length ? 'The Chromatic is plugged in but switched off. Switch it on and try again.'
@@ -123,11 +140,42 @@ async function tryOut(rom, player, seconds) {
     console.log('Done.');
 }
 
-async function load(rom, player, yes) {
+function readCartridge(player) {
     console.log('Reading the cartridge. This restarts the Chromatic.');
-    const before = chromatic('detect-cart', '--all', '--player', `${player}`);
-    if (!before.ok) stop(`Could not read the cartridge: ${reason(before)}\nNothing was erased. Take the cartridge out, put it back in and try again.`);
-    const { flash, header } = before.result.cartridge;
+    const read = chromatic('detect-cart', '--all', '--player', `${player}`);
+    if (!read.ok) stop(`Could not read the cartridge: ${reason(read)}\nNothing was erased. Take the cartridge out, put it back in and try again.`);
+    return read.result.cartridge;
+}
+
+function showInfo(player) {
+    const { flash, header } = readCartridge(player);
+    const rows = [
+        ['Chromatic', `player ${player}`],
+        ['Cartridge', flash ? `${size(flash.capacity_bytes)}, rewritable (${flash.make} ${flash.model})` : 'cannot be rewritten'],
+    ];
+    if (header?.header_checksum === 'valid') {
+        const { title, cgb_flag, cartridge_type, rom_size, ram_size } = header;
+        const saves = /BATTERY/.test(cartridge_type);
+        rows.push(
+            ['Game', `${title || 'no name'}${rom_size?.bytes ? `, ${size(rom_size.bytes)}` : ''}`],
+            ['Runs on', cgb_flag === 0xc0 ? 'Game Boy Color only' : cgb_flag === 0x80 ? 'Game Boy and Game Boy Color' : 'Game Boy'],
+            ['Made for', cartridge_type ?? 'an unknown kind of cartridge'],
+            ['Save memory', !saves ? 'none' : ram_size?.bytes ? size(ram_size.bytes) : 'built in'],
+        );
+    } else rows.push(['Game', 'something unreadable']);
+    console.log(`\n${rows.map(([name, value]) => `  ${`${name}:`.padEnd(14)}${value}`).join('\n')}\n`);
+}
+
+async function restart(player) {
+    console.log('Restarting the Chromatic.');
+    const reset = chromatic('reset-device', '--player', `${player}`);
+    if (!reset.ok) stop(`That did not work: ${reason(reset)}`);
+    if (!await waitForPlayer(player)) stop('The Chromatic did not come back. Switch it off and on.');
+    console.log('Done. It is back.');
+}
+
+async function load(rom, player, yes) {
+    const { flash, header } = readCartridge(player);
     if (!flash) stop('This cartridge cannot be rewritten. Nothing was erased.');
     if (rom.bytes > flash.capacity_bytes) stop(`${rom.title} is ${size(rom.bytes)} and the cartridge only holds ${size(flash.capacity_bytes)}. Nothing was erased.`);
 
@@ -158,12 +206,14 @@ async function load(rom, player, yes) {
 
 async function main() {
     const options = readOptions(process.argv.slice(2));
-    const rom = readRom(options.file);
+    const rom = options.command ? null : readRom(options.file);
     if (!TOOL || !existsSync(TOOL)) stop('ModRetro\'s chromatic-cli is missing. Install it with:\n  npm install --global @modretro/chromatic-cli@1.2.1');
-    if (!options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
+    if (rom && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
-    const player = findPlayer();
-    await (options.seconds ? tryOut(rom, player, options.seconds) : load(rom, player, options.yes));
+    const player = await findPlayer();
+    if (options.command === 'info') showInfo(player);
+    else if (options.command === 'reset') await restart(player);
+    else await (options.seconds ? tryOut(rom, player, options.seconds) : load(rom, player, options.yes));
 }
 
 main().catch(error => {

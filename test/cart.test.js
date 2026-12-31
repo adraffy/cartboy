@@ -11,12 +11,13 @@ const FAKE = join(__dirname, 'fake-cli.cjs');
 const EXPECT = '/usr/bin/expect';               // types the answers in a real terminal
 
 // A file with nothing in it but a correct header.
-function rom(title, { bytes = 0x8000, chip = 0x19, version = 0 } = {}) {
+function rom(title, { bytes = 0x8000, chip = 0x19, version = 0, color = 0xc0, saves = 0 } = {}) {
     const data = Buffer.alloc(bytes);
     data.write(title, 0x134, 'latin1');
-    data[0x143] = 0xc0;
+    data[0x143] = color;
     data[0x147] = chip;
     data[0x148] = Math.log2(bytes / 0x8000);
+    data[0x149] = saves;
     data[0x14c] = version;
     for (let i = 0x134; i <= 0x14c; i++) data[0x14d] -= data[i] + 1;
     data.writeUInt16BE(data.reduce((sum, byte) => sum + byte, 0) & 0xffff, 0x14e);
@@ -25,9 +26,9 @@ function rom(title, { bytes = 0x8000, chip = 0x19, version = 0 } = {}) {
 const OLD = rom('OLD');
 const NEW = rom('NEW');
 
-async function run({ mode = '', game = NEW, name = 'game.gbc', args = [name], answer }) {
+async function run({ mode = '', old = OLD, game = NEW, name = 'game.gbc', args = [name], answer }) {
     const dir = fs.mkdtempSync(join(os.tmpdir(), 'chromatic-cart-'));
-    fs.writeFileSync(join(dir, 'cart'), OLD);
+    fs.writeFileSync(join(dir, 'cart'), old);
     fs.writeFileSync(join(dir, name), game);
     const [program, options] = answer === undefined ? [process.execPath, [CART, ...args]]
         : [EXPECT, ['-c', `set timeout 30\nspawn -noecho {${process.execPath}} {${CART}} {${name}}\nexpect -re {N\\] }\nsend "${answer}"\nexpect eof\nexit [lindex [wait] 3]`]];
@@ -77,6 +78,42 @@ describe('chromatic-cart', { concurrency: true }, () => {
         assert.doesNotMatch(log, /write-homebrew/);
         assert.deepEqual(cart, OLD);
     });
+
+    const info = options => run({ args: ['info'], ...options });
+    test('info shows the cartridge and changes nothing', async () => {
+        const { code, output, cart, log } = await info();
+        for (const row of ['Chromatic:    player 1', 'Cartridge:    4 MB, rewritable (ISSI IS29GL032)', 'Game:         OLD, 32 KB', 'Runs on:      Game Boy Color only', 'Made for:     MBC5', 'Save memory:  none']) assert.ok(output.includes(`  ${row}\n`), `${row} is missing from ${output}`);
+        assert.equal(code, 0);
+        assert.doesNotMatch(log, /write-homebrew/);
+        assert.deepEqual(cart, OLD);
+    });
+    test('info on a game that saves', async () => {
+        const { output } = await info({ old: rom('SAVER', { chip: 0x1b, color: 0x80, saves: 3 }) });
+        assert.match(output, /Runs on: +Game Boy and Game Boy Color\n.*MBC5\+RAM\+BATTERY\n.*Save memory: +32 KB/);
+    });
+    test('info on an old game for another kind of cartridge', async () => {
+        assert.match((await info({ old: rom('MONO', { chip: 0x11, color: 0 }) })).output, /Runs on: +Game Boy\n.*unknown kind of cartridge/);
+    });
+    test('info on a cartridge that cannot be rewritten', async () => {
+        assert.match((await info({ mode: 'retail' })).output, /cannot be rewritten\n.*Game: +OLD/);
+    });
+    test('info when the game is unreadable', async () => {
+        const { code, output } = await info({ mode: 'blank' });
+        assert.match(output, /Game: +something unreadable\n\n$/);
+        assert.equal(code, 0);
+    });
+    test('waits for a Chromatic that is still restarting', async () => {
+        assert.match((await info({ mode: 'restarting' })).output, /Game: +OLD/);
+    });
+    test('reset restarts it and waits until it is back', async () => {
+        const { code, output, log } = await run({ args: ['reset'] });
+        assert.match(output, /Done\. It is back/);
+        assert.equal(code, 0);
+        assert.match(log, /reset-device --player 1 /);
+        assert.doesNotMatch(log, /write-homebrew/);
+    });
+    refuses('info and reset with anything else', { args: ['info', 'game.gbc'] }, /Use info on its own/);
+    refuses('reset with no Chromatic', { mode: 'none', args: ['reset'] }, /No Chromatic found/);
 
     const yes = ['game.gbc', '--yes'];
     refuses('no Chromatic', { mode: 'none', args: yes }, /No Chromatic found/);

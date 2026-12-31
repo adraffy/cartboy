@@ -17,6 +17,7 @@ const good = result => answer(true, result, null);
 const bad = (code, message, details) => answer(false, null, { code, message, details });
 
 fs.appendFileSync(join(FAKE_DIR, 'log'), [command, ...args].join(' ') + '\n');
+if (FAKE_MODE === 'restarting' && !fs.existsSync(restart)) fs.writeFileSync(restart, String(Date.now() + 1500));
 const restarting = fs.existsSync(restart) && Date.now() < Number(fs.readFileSync(restart, 'utf8'));
 
 if (command === 'list-devices') {
@@ -30,8 +31,17 @@ if (command === 'detect-cart') {
     if (FAKE_MODE === 'dirty') bad('cartridge.not_readable', 'no cartridge');
     const rom = fs.readFileSync(cart);
     good({ cartridge: {
-        flash: FAKE_MODE === 'retail' ? null : { capacity_bytes: 4 << 20 },
-        header: { title: rom.toString('latin1', 0x134, 0x143).replace(/\0.*/s, ''), header_checksum: 'valid', stored_header_checksum: rom[0x14d], global_checksum: rom.readUInt16BE(0x14e) },
+        flash: FAKE_MODE === 'retail' ? null : { capacity_bytes: 4 << 20, make: 'ISSI', model: 'IS29GL032' },
+        header: {
+            title: rom.toString('latin1', 0x134, 0x143).replace(/\0.*/s, ''),
+            cgb_flag: rom[0x143],
+            cartridge_type: { 0x19: 'MBC5', 0x1b: 'MBC5+RAM+BATTERY' }[rom[0x147]] ?? null,
+            rom_size: { bytes: 0x8000 << rom[0x148] },
+            ram_size: { bytes: { 0: 0, 3: 0x8000 }[rom[0x149]] },
+            header_checksum: FAKE_MODE === 'blank' ? 'invalid' : 'valid',
+            stored_header_checksum: rom[0x14d],
+            global_checksum: rom.readUInt16BE(0x14e),
+        },
     } });
 }
 if (command === 'write-homebrew') {
@@ -40,5 +50,6 @@ if (command === 'write-homebrew') {
     if (FAKE_MODE !== 'liar') fs.copyFileSync(args[0], cart);
     good({ player: 1 });
 }
+if (command === 'reset-device') good({ player: 1 });
 if (command === 'live-demo') good({ stop_reason: 'duration_elapsed' });
 bad('usage', `unknown command ${command}`);
