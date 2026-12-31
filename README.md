@@ -29,19 +29,21 @@ npm link
 
 It has been used for real on macOS with an Apple chip. Linux and Windows are untested.
 
-To see what is on the cartridge, or to restart the Chromatic:
+## Other commands
 
-```bash
-chromatic-cart info
-```
+| Command | What it does |
+|---|---|
+| `chromatic-cart check game.gbc` | Looks a game file over for problems. It doesn't need a Chromatic |
+| `chromatic-cart verify game.gbc` | Says whether the cartridge holds this version of the game |
+| `chromatic-cart info` | Shows what is on the cartridge |
+| `chromatic-cart reset` | Restarts the Chromatic |
+| `chromatic-cart help` | Lists everything |
 
-```bash
-chromatic-cart reset
-```
+None of these change the cartridge.
 
 ## Options
 
-These go after the game.
+These go after the game you are loading.
 
 | Option | What it does |
 |---|---|
@@ -51,10 +53,10 @@ These go after the game.
 ## Good to know
 
 - **Erasing is permanent.** There is no way to copy a game off the cartridge first.
-- Reading the cartridge restarts the Chromatic, so save your game first. That goes for `info` too.
+- Reading the cartridge restarts the Chromatic, so save your game first. That goes for `info` and `verify` too.
 - It won't interrupt a game that is streaming to the Chromatic, except with `reset`.
 - Quit the Chromatic Firmware Updater before using this. It keeps the USB connection busy.
-- The check afterwards compares the two checksums in the cartridge's header with your file. It does not read back the whole game.
+- `verify`, and the check after writing, compare the two checksums in the cartridge's header with your file. They do not read back the whole game.
 - Colours are left out when the output goes to a file or another program, or when `NO_COLOR` is set.
 - If `chromatic-cli` is somewhere unusual, put its path in the `CHROMATIC_CLI` environment variable.
 

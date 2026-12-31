@@ -93,7 +93,7 @@ describe('chromatic-cart', { concurrency: true }, () => {
         assert.match(output, /Runs on: +Game Boy and Game Boy Color\n.*MBC5\+RAM\+BATTERY\n.*Save memory: +32 KB/);
     });
     test('info on an old game for another kind of cartridge', async () => {
-        assert.match((await info({ old: rom('MONO', { chip: 0x11, color: 0 }) })).output, /Runs on: +Game Boy\n.*unknown kind of cartridge/);
+        assert.match((await info({ old: rom('MONO', { chip: 0x04, color: 0 }) })).output, /Runs on: +Game Boy\n.*unknown kind of cartridge/);
     });
     test('info on a cartridge that cannot be rewritten', async () => {
         assert.match((await info({ mode: 'retail' })).output, /cannot be rewritten\n.*Game: +OLD/);
@@ -118,12 +118,42 @@ describe('chromatic-cart', { concurrency: true }, () => {
         assert.match(output, /Done\. It is back/);
         assert.equal(code, 0);
     });
-    for (const args of [['info'], ['game.gbc', '--yes'], ['game.gbc', '--try']]) test(`${args.join(' ')} leaves a streaming game alone`, async () => {
+    for (const args of [['info'], ['verify', 'game.gbc'], ['game.gbc', '--yes'], ['game.gbc', '--try']]) test(`${args.join(' ')} leaves a streaming game alone`, async () => {
         const { code, output, log } = await run({ mode: 'streaming', args });
         assert.match(output, /streaming to the Chromatic/);
         assert.equal(code, 1);
         assert.match(log, /^(list-devices .*\n)+$/);
     });
+    const check = game => run({ args: ['check', 'game.gbc'], game, mode: 'none', env: { CHROMATIC_CLI: '/nowhere' } });
+    test('check describes a file without a Chromatic or chromatic-cli', async () => {
+        const { code, output, errors, log } = await check(rom('SAVER', { bytes: 0x20000, chip: 0x1b, color: 0x80, saves: 3 }));
+        assert.match(output, /Game: +SAVER, 128 KB\n +Runs on: +Game Boy and Game Boy Color\n +Made for: +MBC5\+RAM\+BATTERY\n +Save memory: +32 KB\n\nNo problems found/);
+        assert.equal(errors, '');
+        assert.equal(code, 0);
+        assert.equal(log, '');
+    });
+    test('check notes what could go wrong', async () => {
+        const game = rom('ODD', { bytes: 8 << 20, chip: 0x11 });
+        game[0x4000] ^= 1;
+        const { code, output } = await check(game);
+        for (const text of [/too big for the 4 MB/, /different kind of cartridge/, /checksum is wrong/]) assert.match(output, text);
+        assert.doesNotMatch(output, /No problems/);
+        assert.equal(code, 0);
+    });
+    refuses('check on a damaged file', { args: ['check', 'game.gbc'], game: Buffer.from(NEW).fill(1, 0x134, 0x135) }, /damaged or not a Game Boy game/);
+
+    test('verify finds the same version', async () => {
+        const { code, output, cart, log } = await run({ args: ['verify', 'game.gbc'], game: OLD });
+        assert.match(output, /Yes, the cartridge holds this version of OLD/);
+        assert.equal(code, 0);
+        assert.doesNotMatch(log, /write-homebrew/);
+        assert.deepEqual(cart, OLD);
+    });
+    refuses('verify with another game', { args: ['verify', 'game.gbc'] }, /No, the cartridge holds OLD, not NEW/);
+    refuses('verify with another version', { args: ['verify', 'game.gbc'], game: rom('OLD', { version: 1 }) }, /No, the cartridge holds a different version of OLD/);
+    refuses('verify with nothing readable', { args: ['verify', 'game.gbc'], mode: 'blank' }, /nothing readable/);
+    refuses('verify without a game', { args: ['verify'] }, /Which game\?/);
+    refuses('verify with --yes', { args: ['verify', 'game.gbc', '--yes'] }, /doesn't take --yes or --try/);
     refuses('info and reset with anything else', { args: ['info', 'game.gbc'] }, /Use info on its own/);
     refuses('reset with no Chromatic', { mode: 'none', args: ['reset'] }, /No Chromatic found/);
 

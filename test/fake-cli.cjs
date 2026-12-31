@@ -36,9 +36,9 @@ if (command === 'detect-cart') {
         header: {
             title: rom.toString('latin1', 0x134, 0x143).replace(/\0.*/s, ''),
             cgb_flag: rom[0x143],
-            cartridge_type: { 0x19: 'MBC5', 0x1b: 'MBC5+RAM+BATTERY' }[rom[0x147]] ?? null,
-            rom_size: { bytes: 0x8000 << rom[0x148] },
-            ram_size: { bytes: { 0: 0, 3: 0x8000 }[rom[0x149]] },
+            cartridge_type_code: rom[0x147],
+            rom_size: { code: rom[0x148] },
+            ram_size: { code: rom[0x149] },
             header_checksum: FAKE_MODE === 'blank' ? 'invalid' : 'valid',
             stored_header_checksum: rom[0x14d],
             global_checksum: rom.readUInt16BE(0x14e),

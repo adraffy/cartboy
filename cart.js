@@ -5,12 +5,16 @@
 
 const HELP = `Usage: chromatic-cart <game.gb or game.gbc> [--yes]
        chromatic-cart <game.gb or game.gbc> --try [seconds]
+       chromatic-cart check <game.gb or game.gbc>
+       chromatic-cart verify <game.gb or game.gbc>
        chromatic-cart info
        chromatic-cart reset
 
 Loads a game onto the cartridge in your Chromatic, replacing what is there.
 It shows you what is on the cartridge and asks before erasing it.
 
+  check            look a game file over, without a Chromatic
+  verify           see whether the cartridge holds this version of a game
   info             show what is on the cartridge, without changing it
   reset            restart the Chromatic
   help             show this
@@ -46,6 +50,7 @@ const color = (name, text, stream = process.stdout) => styleText(name, text, { s
 
 class Stop extends Error {}
 const stop = message => { throw new Stop(message); };
+const CODEX_BYTES = 4 << 20;
 const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${bytes / (1 << 20)} MB`;
 
 function readOptions(args) {
@@ -56,6 +61,7 @@ function readOptions(args) {
         return { command };
     }
     const options = { yes: false, seconds: 0 };
+    if (command === 'check' || command === 'verify') options.command = args.shift();
     const files = [];
     while (args.length) {
         const arg = args.shift();
@@ -65,6 +71,7 @@ function readOptions(args) {
         else files.push(arg);
     }
     if (files.length !== 1) stop(`${files.length ? 'One game at a time, please.' : 'Which game?'}\n${SEE_HELP}`);
+    if (options.command && (options.yes || options.seconds)) stop(`${options.command} doesn't take --yes or --try.\n${SEE_HELP}`);
     return { ...options, file: resolve(files[0]) };
 }
 
@@ -72,7 +79,8 @@ function readRom(file) {
     if (!existsSync(file) || !statSync(file).isFile()) stop(`There is no file at ${file}`);
     if (!/\.gbc?$/i.test(file)) stop(`${basename(file)} is not a .gb or .gbc file.`);
     const rom = readFileSync(file);
-    let sum = 0;
+    let sum = 0, total = 0;
+    for (let i = 0; i < rom.length; i++) if (i !== 0x14e && i !== 0x14f) total = (total + rom[i]) & 0xffff;
     for (let i = 0x134; i <= 0x14c; i++) sum = (sum - rom[i] - 1) & 0xff;
     if (rom.length < 0x8000 || sum !== rom[0x14d]) stop(`${basename(file)} is damaged or not a Game Boy game: its header is wrong, so it would not start.`);
     if (rom.length !== 0x8000 << rom[0x148]) stop(`${basename(file)} is ${size(rom.length)}, but its header says ${size(0x8000 << rom[0x148])}. It may be cut short.`);
@@ -82,10 +90,41 @@ function readRom(file) {
         title: rom.toString('latin1', 0x134, rom[0x143] & 0x80 ? 0x143 : 0x144).replace(/\0.*$/s, '').trim() || basename(file),
         headerSum: rom[0x14d],
         checksum: rom.readUInt16BE(0x14e),
+        intact: total === rom.readUInt16BE(0x14e),
         sha256: createHash('sha256').update(rom).digest('hex'),
-        // No chip, or an MBC5: the kinds that are known to work on the Codex cartridge.
-        usualChip: rom[0x147] === 0 || (rom[0x147] >= 0x19 && rom[0x147] <= 0x1e),
+        color: rom[0x143],
+        chip: rom[0x147],
+        saves: rom[0x149],
     };
+}
+
+// The byte at 0x147 in a game's header: the kind of cartridge it was made for.
+const CHIPS = {
+    0x00: 'no chip', 0x01: 'MBC1', 0x02: 'MBC1+RAM', 0x03: 'MBC1+RAM+BATTERY', 0x05: 'MBC2', 0x06: 'MBC2+BATTERY', 0x08: 'RAM', 0x09: 'RAM+BATTERY',
+    0x0f: 'MBC3+TIMER+BATTERY', 0x10: 'MBC3+TIMER+RAM+BATTERY', 0x11: 'MBC3', 0x12: 'MBC3+RAM', 0x13: 'MBC3+RAM+BATTERY',
+    0x19: 'MBC5', 0x1a: 'MBC5+RAM', 0x1b: 'MBC5+RAM+BATTERY', 0x1c: 'MBC5+RUMBLE', 0x1d: 'MBC5+RUMBLE+RAM', 0x1e: 'MBC5+RUMBLE+RAM+BATTERY',
+};
+const SAVE_BYTES = { 1: 0x800, 2: 0x2000, 3: 0x8000, 4: 0x20000, 5: 0x10000 };
+
+// No chip, or an MBC5: the kinds that are known to work on the Codex cartridge.
+const isUsualChip = chip => chip === 0 || (chip >= 0x19 && chip <= 0x1e);
+const UNUSUAL_CHIP = 'Note: this game was made for a different kind of cartridge, so it may not run on this one.';
+
+const gameRows = ({ title, bytes, color, chip, saves }) => [
+    ['Game', `${title || 'no name'}, ${size(bytes)}`],
+    ['Runs on', color === 0xc0 ? 'Game Boy Color only' : color === 0x80 ? 'Game Boy and Game Boy Color' : 'Game Boy'],
+    ['Made for', CHIPS[chip] ?? 'an unknown kind of cartridge'],
+    ['Save memory', !/BATTERY/.test(CHIPS[chip]) ? 'none' : SAVE_BYTES[saves] ? size(SAVE_BYTES[saves]) : 'built in'],
+];
+const showRows = rows => console.log(`\n${rows.map(([name, value]) => `  ${color('cyan', `${name}:`.padEnd(14))}${value}`).join('\n')}\n`);
+
+function check(rom) {
+    showRows(gameRows(rom));
+    const notes = [];
+    if (rom.bytes > CODEX_BYTES) notes.push(`Note: this is too big for the ${size(CODEX_BYTES)} Codex cartridge.`);
+    if (!isUsualChip(rom.chip)) notes.push(UNUSUAL_CHIP);
+    if (!rom.intact) notes.push('Note: its checksum is wrong, so the file may be damaged. The console does not check this.');
+    console.log(notes.length ? color('yellow', notes.join('\n')) : color('green', 'No problems found. This only looks at the file, so play it to be sure.'));
 }
 
 // Runs one chromatic-cli command and gives back its JSON answer.
@@ -188,16 +227,17 @@ async function showInfo(player) {
         ['Cartridge', flash ? `${size(flash.capacity_bytes)}, rewritable (${flash.make} ${flash.model})` : 'cannot be rewritten'],
     ];
     if (header?.header_checksum === 'valid') {
-        const { title, cgb_flag, cartridge_type, rom_size, ram_size } = header;
-        const saves = /BATTERY/.test(cartridge_type);
-        rows.push(
-            ['Game', `${title || 'no name'}${rom_size?.bytes ? `, ${size(rom_size.bytes)}` : ''}`],
-            ['Runs on', cgb_flag === 0xc0 ? 'Game Boy Color only' : cgb_flag === 0x80 ? 'Game Boy and Game Boy Color' : 'Game Boy'],
-            ['Made for', cartridge_type ?? 'an unknown kind of cartridge'],
-            ['Save memory', !saves ? 'none' : ram_size?.bytes ? size(ram_size.bytes) : 'built in'],
-        );
+        rows.push(...gameRows({ title: header.title, bytes: 0x8000 << header.rom_size?.code, color: header.cgb_flag, chip: header.cartridge_type_code, saves: header.ram_size?.code }));
     } else rows.push(['Game', 'something unreadable']);
-    console.log(`\n${rows.map(([name, value]) => `  ${color('cyan', `${name}:`.padEnd(14))}${value}`).join('\n')}\n`);
+    showRows(rows);
+}
+
+async function verify(rom) {
+    const { header } = await readCartridge();
+    if (matches(header, rom)) return console.log(color('green', `Yes, the cartridge holds this version of ${rom.title}.`));
+    if (header?.header_checksum !== 'valid') stop('No, there is nothing readable on the cartridge.');
+    stop(header.title === rom.title ? `No, the cartridge holds a different version of ${rom.title}.`
+        : `No, the cartridge holds ${header.title || 'a game with no name'}, not ${rom.title}.`);
 }
 
 async function restart() {
@@ -218,7 +258,7 @@ async function load(rom, yes) {
     const same = matches(header, rom);
     console.log(`\n  On the cartridge now:  ${old}${same ? ' (this same version)' : ''}`);
     console.log(`  Will be replaced with: ${rom.title}, ${size(rom.bytes)}\n`);
-    if (!rom.usualChip) console.log(`${color('yellow', 'Note: this game was made for a different kind of cartridge, so it may not run on this one.')}\n`);
+    if (!isUsualChip(rom.chip)) console.log(`${color('yellow', UNUSUAL_CHIP)}\n`);
     if (!yes && !await ask(`${color('yellow', `Erase ${old}? There is no way to get it back from the cartridge.`)} [y/N] `)) {
         console.log('Stopped. Nothing was erased.');
         process.exitCode = 1;
@@ -247,14 +287,16 @@ async function load(rom, yes) {
 async function main() {
     const options = readOptions(process.argv.slice(2));
     if (options.command === 'help') return console.log(HELP);
-    const rom = options.command ? null : readRom(options.file);
+    const rom = options.file && readRom(options.file);
+    if (options.command === 'check') return check(rom);
     if (!TOOL || !existsSync(TOOL)) stop('ModRetro\'s chromatic-cli is missing. Install it with:\n  npm install --global @modretro/chromatic-cli@1.2.1');
-    if (rom && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
+    if (!options.command && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
     const device = await findChromatic();
     if (options.command !== 'reset' && isStreaming(device)) stop('A game is streaming to the Chromatic, and this would cut it off. Stop that first.\nIf nothing is streaming, run "chromatic-cart reset" and try again.');
     if (options.command === 'info') await showInfo(device.player);
     else if (options.command === 'reset') await restart();
+    else if (options.command === 'verify') await verify(rom);
     else await (options.seconds ? tryOut(rom, options.seconds) : load(rom, options.yes));
 }
 
