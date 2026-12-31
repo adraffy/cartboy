@@ -206,17 +206,26 @@ async function ask(question) {
     return /^y(es)?$/i.test(answer?.trim() ?? '');
 }
 
+// For commands that write nothing. The Chromatic stays listed for a moment before it
+// drops off to restart, so a command sent right after another can miss it.
+async function chromaticAgain(...args) {
+    const first = await chromatic(...args);
+    if (first.ok || !isMissing(first) || !await waitForRestart()) return first;
+    return chromatic(...args);
+}
+const isMissing = ({ error }) => /^device\.(none_found|player_not_found)$/.test(error?.code);
+
 async function tryOut(rom, seconds) {
     console.log(`Playing ${rom.title} on the Chromatic for ${seconds} seconds. The cartridge is not touched.`);
-    const demo = await chromatic('live-demo', rom.file, '--expect-sha256', rom.sha256, '--duration', `${seconds}`, '--no-save');
+    const demo = await chromaticAgain('live-demo', rom.file, '--expect-sha256', rom.sha256, '--duration', `${seconds}`, '--no-save');
     if (!demo.ok) stop(`That did not work: ${reason(demo)}`);
     console.log(color('green', 'Done.'));
 }
 
 async function readCartridge() {
     console.log('Reading the cartridge. This restarts the Chromatic.');
-    const read = await chromatic('detect-cart', '--all');
-    if (!read.ok) stop(`Could not read the cartridge: ${reason(read)}\nNothing was erased. Take the cartridge out, put it back in and try again.`);
+    const read = await chromaticAgain('detect-cart', '--all');
+    if (!read.ok) stop(`Could not read the cartridge: ${reason(read)}\nNothing was erased. ${isMissing(read) ? 'Check the cable and that the Chromatic is on, then' : 'Take the cartridge out, put it back in and'} try again.`);
     return read.result.cartridge;
 }
 
@@ -242,7 +251,7 @@ async function verify(rom) {
 
 async function restart() {
     console.log('Restarting the Chromatic.');
-    const reset = await chromatic('reset-device');
+    const reset = await chromaticAgain('reset-device');
     if (!reset.ok) stop(`That did not work: ${reason(reset)}`);
     if (!await waitForRestart()) stop('The Chromatic did not come back. Switch it off and on.');
     console.log(color('green', 'Done. It is back.'));

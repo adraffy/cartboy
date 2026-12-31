@@ -26,7 +26,9 @@ if (command === 'list-devices') {
     good({ devices: players.map(player => ({ player, player_function: { product: `Chromatic - Player 0${player}` } })), unmatched: FAKE_MODE === 'off' || restarting ? [{ function: 'gwu2x' }] : [] });
 }
 if (restarting) bad('device.player_not_found', 'still restarting');
+const missed = FAKE_MODE === 'unplugged' || (FAKE_MODE === 'dropping' && !fs.existsSync(restart));
 fs.writeFileSync(restart, String(Date.now() + 1500));
+if (missed) bad('device.none_found', 'No programmable Chromatic devices were found.');
 
 if (command === 'detect-cart') {
     if (FAKE_MODE === 'dirty') bad('cartridge.not_readable', 'no cartridge');

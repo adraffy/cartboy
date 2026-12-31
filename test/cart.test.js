@@ -106,6 +106,12 @@ describe('chromatic-cart', { concurrency: true }, () => {
     test('waits for a Chromatic that is still restarting', async () => {
         assert.match((await info({ mode: 'restarting' })).output, /Game: +OLD/);
     });
+    for (const args of [['info'], ['verify', 'game.gbc'], ['reset'], ['game.gbc', '--try']]) test(`${args.join(' ')} tries again if the Chromatic was just dropping off`, async () => {
+        const { code, output } = await run({ mode: 'dropping', game: OLD, args });
+        assert.doesNotMatch(output, /none_found/);
+        assert.equal(code, 0);
+    });
+    refuses('a Chromatic that never answers', { mode: 'unplugged', args: ['info'] }, /none_found\)\nNothing was erased\. Check the cable/);
     test('reset restarts it and waits until it is back', async () => {
         const { code, output, log } = await run({ args: ['reset'] });
         assert.match(output, /Done\. It is back/);
