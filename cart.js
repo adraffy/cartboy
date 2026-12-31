@@ -13,9 +13,12 @@ It shows you what is on the cartridge and asks before erasing it.
 
   info             show what is on the cartridge, without changing it
   reset            restart the Chromatic
+  help             show this
 
   --yes            don't ask, just replace it
   --try [seconds]  play the game on the Chromatic without writing it (default 120)`;
+
+const SEE_HELP = 'Run "chromatic-cart help" to see how to use it.';
 
 const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -47,8 +50,9 @@ const size = bytes => bytes < 1 << 20 ? `${Math.round(bytes / 1024)} KB` : `${by
 
 function readOptions(args) {
     const [command] = args;
+    if (!args.length || command === 'help' || args.includes('--help') || args.includes('-h')) return { command: 'help' };
     if (command === 'info' || command === 'reset') {
-        if (args.length > 1) stop(`Use ${command} on its own.\n\n${HELP}`);
+        if (args.length > 1) stop(`Use ${command} on its own.\n${SEE_HELP}`);
         return { command };
     }
     const options = { yes: false, seconds: 0 };
@@ -57,10 +61,10 @@ function readOptions(args) {
         const arg = args.shift();
         if (arg === '--yes' || arg === '-y') options.yes = true;
         else if (arg === '--try') options.seconds = /^\d+$/.test(args[0]) ? Number(args.shift()) : 120;
-        else if (arg.startsWith('-')) stop(`I don't know the option ${arg}.\n\n${HELP}`);
+        else if (arg.startsWith('-')) stop(`I don't know the option ${arg}.\n${SEE_HELP}`);
         else files.push(arg);
     }
-    if (files.length !== 1) stop(files.length ? `One game at a time, please.\n\n${HELP}` : HELP);
+    if (files.length !== 1) stop(`${files.length ? 'One game at a time, please.' : 'Which game?'}\n${SEE_HELP}`);
     return { ...options, file: resolve(files[0]) };
 }
 
@@ -242,6 +246,7 @@ async function load(rom, yes) {
 
 async function main() {
     const options = readOptions(process.argv.slice(2));
+    if (options.command === 'help') return console.log(HELP);
     const rom = options.command ? null : readRom(options.file);
     if (!TOOL || !existsSync(TOOL)) stop('ModRetro\'s chromatic-cli is missing. Install it with:\n  npm install --global @modretro/chromatic-cli@1.2.1');
     if (rom && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
@@ -255,9 +260,9 @@ async function main() {
 
 main().catch(error => {
     if (error instanceof Stop) {
-        // Red for what went wrong, but not for the help or advice after it.
+        // Red for what went wrong, but not for the advice after it.
         const [problem, ...rest] = error.message.split('\n');
-        console.error([error.message === HELP ? problem : color('red', problem, process.stderr), ...rest].join('\n'));
+        console.error([color('red', problem, process.stderr), ...rest].join('\n'));
     } else console.error(error);
     process.exitCode = 1;
 });

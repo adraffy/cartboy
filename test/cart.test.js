@@ -33,12 +33,12 @@ async function run({ env = {}, mode = '', old = OLD, game = NEW, name = 'game.gb
     const [program, options] = answer === undefined ? [process.execPath, [CART, ...args]]
         : [EXPECT, ['-c', `set timeout 30\nspawn -noecho {${process.execPath}} {${CART}} {${name}}\nexpect -re {N\\] }\nsend "${answer}"\nexpect eof\nexit [lindex [wait] 3]`]];
     const child = spawn(program, options, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TERM: 'xterm-256color', NO_COLOR: undefined, NODE_DISABLE_COLORS: undefined, FORCE_COLOR: undefined, CHROMATIC_CLI: FAKE, FAKE_DIR: dir, FAKE_MODE: mode, ...env } });
-    let output = '';
+    let output = '', errors = '';
     child.stdout.on('data', data => output += data);
-    child.stderr.on('data', data => output += data);
+    child.stderr.on('data', data => { output += data; errors += data; });
     const code = await new Promise(done => child.on('close', done));
     const log = join(dir, 'log');
-    const result = { code, output, cart: fs.readFileSync(join(dir, 'cart')), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
+    const result = { code, output, errors, cart: fs.readFileSync(join(dir, 'cart')), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
     fs.rmSync(dir, { recursive: true });
     return result;
 }
@@ -140,7 +140,14 @@ describe('chromatic-cart', { concurrency: true }, () => {
     refuses('some other file', { name: 'notes.txt', args: ['notes.txt', '--yes'] }, /not a \.gb or \.gbc/);
     refuses('missing file', { args: ['nope.gbc', '--yes'] }, /no file at/);
     refuses('mistyped option', { args: ['game.gbc', '--yse'] }, /don't know the option --yse/);
-    refuses('no game', { args: [] }, /^Usage/);
+    refuses('an option but no game', { args: ['--yes'] }, /Which game\?/);
+    for (const args of [[], ['help'], ['--help'], ['-h'], ['game.gbc', '--help']]) test(`help is not an error: ${args.join(' ') || 'nothing typed'}`, async () => {
+        const { code, output, errors, log } = await run({ args });
+        assert.match(output, /^Usage/);
+        assert.equal(errors, '');
+        assert.equal(code, 0);
+        assert.equal(log, '');
+    });
     refuses('nobody there to answer', {}, /Run this in a terminal/);
 
     test('computer not activated', async () => {
