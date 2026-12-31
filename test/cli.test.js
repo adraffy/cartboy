@@ -58,7 +58,7 @@ describe('cartboy', { concurrency: true }, () => {
         const { code, output, cart } = await run({ args: ['game.gbc', '--yes'] });
         assert.match(output, /now: +OLD\n.*with: NEW, 32 KB/);
         assert.match(output, /Writing NEW \(usually about 30 s\)\n[^]*Done\. NEW is on the cartridge/);
-        assert.doesNotMatch(output, /\x1b/);       // no timer or colours in a log file
+        assert.doesNotMatch(output, /\x1b/);       // no timer or colors in a log file
         assert.equal(code, 0);
         assert.deepEqual(cart, NEW);
     });
@@ -218,15 +218,15 @@ describe('cartboy', { concurrency: true }, () => {
             for (const text of ['0 s (usually about 30 s)', '1 s (usually about 30 s)', '2 s (usually about 30 s)', '2 s\r\nChecking']) assert.ok(output.includes(`\r\x1b[KWriting NEW... ${text}`), `${text} is missing from ${JSON.stringify(output)}`);
             assert.equal(code, 0);
         });
-        test('colours the question and the result', async () => {
+        test('colors the question and the result', async () => {
             const { output } = await run({ answer: 'y\\r' });
             assert.match(output, /\x1b\[33mErase OLD\?[^\x1b]*\x1b\[39m \[y\/N\] /);
             assert.match(output, /\x1b\[32mDone\. NEW is on/);
         });
-        test('colours a problem red, but not the advice after it', async () => {
+        test('colors a problem red, but not the advice after it', async () => {
             assert.match((await run({ mode: 'fail', answer: 'y\\r' })).output, /\x1b\[31mThe write failed[^\n]*\x1b\[39m\r\nThe cartridge may/);
         });
-        test('NO_COLOR turns the colours off', async () => {
+        test('NO_COLOR turns the colors off', async () => {
             const { code, output } = await run({ answer: 'y\\r', env: { NO_COLOR: '1' } });
             assert.doesNotMatch(output, /\x1b\[\d+m/);
             assert.equal(code, 0);

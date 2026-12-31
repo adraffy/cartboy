@@ -18,10 +18,10 @@ This is an unofficial tool, not made or endorsed by ModRetro. The writing itself
 
 ## Setup
 
-In this folder, install ModRetro's tool and make the `cartboy` command available everywhere:
+This installs cartboy and ModRetro's tool:
 
 ```bash
-npm install && npm link
+npm install --global github:adraffy/cartboy
 ```
 
 Then activate the computer, once. It asks for the code, passes it to ModRetro's tool and doesn't keep it:
@@ -31,8 +31,6 @@ cartboy activate
 ```
 
 Entering the code in ModRetro's [Chromatic Firmware Updater](https://support.modretro.com/en_us/articles/chromatic-firmware-updater-ryhoYnzCx) works too. You also need that app to update the console itself.
-
-[Bun](https://bun.sh) works as well: run `bun install`, then `bun cli.js` in place of `cartboy`.
 
 It has been used for real on macOS with an Apple chip. Linux and Windows are untested.
 
@@ -65,9 +63,19 @@ These go after the game you are loading.
 - It won't interrupt a game that is streaming to the Chromatic, except with `reset`.
 - Quit the Chromatic Firmware Updater before using this. It keeps the USB connection busy.
 - `verify`, and the check after writing, compare the two checksums in the cartridge's header with your file. They do not read back the whole game.
-- Colours are left out when the output goes to a file or another program, or when `NO_COLOR` is set.
+- Colors are left out when the output goes to a file or another program, or when `NO_COLOR` is set.
 - To use another copy of `chromatic-cli`, put its path in the `CHROMATIC_CLI` environment variable.
 
-## Tests
+## Working on it
+
+```bash
+git clone https://github.com/adraffy/cartboy.git
+```
+
+In that folder, `npm install` gets ModRetro's tool, and `npm link` makes your copy the one that `cartboy` runs. [Bun](https://bun.sh) works too: run `bun install`, then `bun cli.js` in place of `cartboy`.
 
 `npm test` runs everything against a pretend Chromatic, so it needs no console and touches nothing. `RUNTIME=bun npm test` does the same with Bun.
+
+## License
+
+[MIT](LICENSE). ModRetro's `chromatic-cli` is not covered by it.
