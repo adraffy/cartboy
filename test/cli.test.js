@@ -28,7 +28,7 @@ const OLD = rom('OLD');
 const NEW = rom('NEW');
 
 async function run({ env = {}, mode = '', old = OLD, game = NEW, name = 'game.gbc', args = [name], answer }) {
-    const dir = fs.mkdtempSync(join(os.tmpdir(), 'chromatic-cart-'));
+    const dir = fs.mkdtempSync(join(os.tmpdir(), 'cartboy-'));
     fs.writeFileSync(join(dir, 'cart'), old);
     fs.writeFileSync(join(dir, name), game);
     const [program, options] = answer === undefined ? [RUNTIME, [CLI, ...args]]
@@ -53,7 +53,7 @@ const refuses = (name, options, message) => test(name, async () => {
     assert.deepEqual(cart, OLD);
 });
 
-describe('chromatic-cart', { concurrency: true }, () => {
+describe('cartboy', { concurrency: true }, () => {
     test('--yes replaces the game', async () => {
         const { code, output, cart } = await run({ args: ['game.gbc', '--yes'] });
         assert.match(output, /now: +OLD\n.*with: NEW, 32 KB/);
@@ -192,7 +192,7 @@ describe('chromatic-cart', { concurrency: true }, () => {
 
     test('computer not activated', async () => {
         const { code, output, cart } = await run({ mode: 'inactive', args: yes });
-        assert.match(output, /not activated.*Nothing was erased\.\nRun "chromatic-cart activate"/);
+        assert.match(output, /not activated.*Nothing was erased\.\nRun "cartboy activate"/);
         assert.equal(code, 1);
         assert.deepEqual(cart, OLD);
     });

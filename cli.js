@@ -3,13 +3,13 @@
 // Run it without arguments for help. All the USB work is done by ModRetro's own
 // chromatic-cli, which npm installs alongside this.
 
-const HELP = `Usage: chromatic-cart <game.gb or game.gbc> [--yes]
-       chromatic-cart <game.gb or game.gbc> --try [seconds]
-       chromatic-cart check <game.gb or game.gbc>
-       chromatic-cart verify <game.gb or game.gbc>
-       chromatic-cart info
-       chromatic-cart reset
-       chromatic-cart activate
+const HELP = `Usage: cartboy <game.gb or game.gbc> [--yes]
+       cartboy <game.gb or game.gbc> --try [seconds]
+       cartboy check <game.gb or game.gbc>
+       cartboy verify <game.gb or game.gbc>
+       cartboy info
+       cartboy reset
+       cartboy activate
 
 Loads a game onto the cartridge in your Chromatic, replacing what is there.
 It shows you what is on the cartridge and asks before erasing it.
@@ -24,7 +24,7 @@ It shows you what is on the cartridge and asks before erasing it.
   --yes            don't ask, just replace it
   --try [seconds]  play the game on the Chromatic without writing it (default 120)`;
 
-const SEE_HELP = 'Run "chromatic-cart help" to see how to use it.';
+const SEE_HELP = 'Run "cartboy help" to see how to use it.';
 
 const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -299,7 +299,7 @@ async function load(rom, yes) {
         chromatic('write-homebrew', rom.file, '--expect-sha256', rom.sha256));
     if (!write.ok) {
         const { code = '', message = '', details } = write.error ?? {};
-        if (/developer.mode/i.test(code + message)) stop('This computer is not activated for writing cartridges. Nothing was erased.\nRun "chromatic-cart activate" with the code that came with the Chromatic, then try again.');
+        if (/developer.mode/i.test(code + message)) stop('This computer is not activated for writing cartridges. Nothing was erased.\nRun "cartboy activate" with the code that came with the Chromatic, then try again.');
         stop(`The write failed: ${reason(write)}${details?.phase ? `, while ${details.phase}` : ''}\nThe cartridge may be half written. Run the same command again to finish the job.`);
     }
 
@@ -321,7 +321,7 @@ async function main() {
     if (!options.command && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
     const device = await findChromatic();
-    if (options.command !== 'reset' && isStreaming(device)) stop('A game is streaming to the Chromatic, and this would cut it off. Stop that first.\nIf nothing is streaming, run "chromatic-cart reset" and try again.');
+    if (options.command !== 'reset' && isStreaming(device)) stop('A game is streaming to the Chromatic, and this would cut it off. Stop that first.\nIf nothing is streaming, run "cartboy reset" and try again.');
     if (options.command === 'info') await showInfo(device.player);
     else if (options.command === 'reset') await restart();
     else if (options.command === 'verify') await verify(rom);

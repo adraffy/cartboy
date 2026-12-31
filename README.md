@@ -1,9 +1,9 @@
-# chromatic-cart
+# cartboy
 
 Put a Game Boy game you made onto the rewritable cartridge in a [ModRetro Chromatic](https://modretro.com/), with one command:
 
 ```bash
-chromatic-cart path/to/game.gbc
+cartboy path/to/game.gbc
 ```
 
 It checks the file, shows what is on the cartridge, asks before erasing it, writes the game, and checks the result.
@@ -18,7 +18,7 @@ This is an unofficial tool, not made or endorsed by ModRetro. The writing itself
 
 ## Setup
 
-In this folder, install ModRetro's tool and make the `chromatic-cart` command available everywhere:
+In this folder, install ModRetro's tool and make the `cartboy` command available everywhere:
 
 ```bash
 npm install && npm link
@@ -27,12 +27,12 @@ npm install && npm link
 Then activate the computer, once. It asks for the code, passes it to ModRetro's tool and doesn't keep it:
 
 ```bash
-chromatic-cart activate
+cartboy activate
 ```
 
 Entering the code in ModRetro's [Chromatic Firmware Updater](https://support.modretro.com/en_us/articles/chromatic-firmware-updater-ryhoYnzCx) works too. You also need that app to update the console itself.
 
-[Bun](https://bun.sh) works as well: run `bun install`, then `bun cli.js` in place of `chromatic-cart`.
+[Bun](https://bun.sh) works as well: run `bun install`, then `bun cli.js` in place of `cartboy`.
 
 It has been used for real on macOS with an Apple chip. Linux and Windows are untested.
 
@@ -40,12 +40,12 @@ It has been used for real on macOS with an Apple chip. Linux and Windows are unt
 
 | Command | What it does |
 |---|---|
-| `chromatic-cart check game.gbc` | Looks a game file over for problems. It doesn't need a Chromatic |
-| `chromatic-cart verify game.gbc` | Says whether the cartridge holds this version of the game |
-| `chromatic-cart info` | Shows what is on the cartridge |
-| `chromatic-cart reset` | Restarts the Chromatic |
-| `chromatic-cart activate` | Lets this computer write cartridges |
-| `chromatic-cart help` | Lists everything |
+| `cartboy check game.gbc` | Looks a game file over for problems. It doesn't need a Chromatic |
+| `cartboy verify game.gbc` | Says whether the cartridge holds this version of the game |
+| `cartboy info` | Shows what is on the cartridge |
+| `cartboy reset` | Restarts the Chromatic |
+| `cartboy activate` | Lets this computer write cartridges |
+| `cartboy help` | Lists everything |
 
 None of these change the cartridge.
 
