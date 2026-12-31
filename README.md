@@ -14,7 +14,7 @@ This is an unofficial tool, not made or endorsed by ModRetro. The writing itself
 
 - A Chromatic with a rewritable Codex cartridge in it, and a USB-C data cable.
 - A computer activated for writing. You do that once, in ModRetro's [Chromatic Firmware Updater](https://support.modretro.com/en_us/articles/chromatic-firmware-updater-ryhoYnzCx), with the code that came with the console.
-- Node 22 or later.
+- Node 22.13 or later.
 - ModRetro's `chromatic-cli`. It is closed source, so it is not included here:
 
 ```bash
@@ -52,8 +52,10 @@ These go after the game.
 
 - **Erasing is permanent.** There is no way to copy a game off the cartridge first.
 - Reading the cartridge restarts the Chromatic, so save your game first. That goes for `info` too.
+- It won't interrupt a game that is streaming to the Chromatic, except with `reset`.
 - Quit the Chromatic Firmware Updater before using this. It keeps the USB connection busy.
 - The check afterwards compares the two checksums in the cartridge's header with your file. It does not read back the whole game.
+- Colours are left out when the output goes to a file or another program, or when `NO_COLOR` is set.
 - If `chromatic-cli` is somewhere unusual, put its path in the `CHROMATIC_CLI` environment variable.
 
 ## Tests

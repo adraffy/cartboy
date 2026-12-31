@@ -5,5 +5,5 @@
   "description": "Load Game Boy homebrew onto the rewritable cartridge in a ModRetro Chromatic",
   "bin": { "chromatic-cart": "cart.js" },
   "scripts": { "test": "node --test test/cart.test.js" },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22.13" }
 }

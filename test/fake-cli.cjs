@@ -22,7 +22,8 @@ const restarting = fs.existsSync(restart) && Date.now() < Number(fs.readFileSync
 
 if (command === 'list-devices') {
     const players = FAKE_MODE === 'none' || FAKE_MODE === 'off' || restarting ? [] : FAKE_MODE === 'two' ? [1, 2] : [1];
-    good({ devices: players.map(player => ({ player })), unmatched: FAKE_MODE === 'off' || restarting ? [{ function: 'gwu2x' }] : [] });
+    if (FAKE_MODE === 'streaming' && !fs.existsSync(restart)) good({ devices: [{ player: 15, player_function: { product: 'Chromatic Game Streaming' } }], unmatched: [] });
+    good({ devices: players.map(player => ({ player, player_function: { product: `Chromatic - Player 0${player}` } })), unmatched: FAKE_MODE === 'off' || restarting ? [{ function: 'gwu2x' }] : [] });
 }
 if (restarting) bad('device.player_not_found', 'still restarting');
 fs.writeFileSync(restart, String(Date.now() + 1500));
@@ -47,6 +48,7 @@ if (command === 'detect-cart') {
 if (command === 'write-homebrew') {
     if (FAKE_MODE === 'inactive') bad('feature.developer_mode_required', 'Developer mode is required');
     if (FAKE_MODE === 'fail') bad('flash.write_failed', 'timed out', { phase: 'erasing' });
+    if (FAKE_MODE === 'slow') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500);
     if (FAKE_MODE !== 'liar') fs.copyFileSync(args[0], cart);
     good({ player: 1 });
 }

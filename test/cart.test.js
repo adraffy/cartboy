@@ -26,13 +26,13 @@ function rom(title, { bytes = 0x8000, chip = 0x19, version = 0, color = 0xc0, sa
 const OLD = rom('OLD');
 const NEW = rom('NEW');
 
-async function run({ mode = '', old = OLD, game = NEW, name = 'game.gbc', args = [name], answer }) {
+async function run({ env = {}, mode = '', old = OLD, game = NEW, name = 'game.gbc', args = [name], answer }) {
     const dir = fs.mkdtempSync(join(os.tmpdir(), 'chromatic-cart-'));
     fs.writeFileSync(join(dir, 'cart'), old);
     fs.writeFileSync(join(dir, name), game);
     const [program, options] = answer === undefined ? [process.execPath, [CART, ...args]]
         : [EXPECT, ['-c', `set timeout 30\nspawn -noecho {${process.execPath}} {${CART}} {${name}}\nexpect -re {N\\] }\nsend "${answer}"\nexpect eof\nexit [lindex [wait] 3]`]];
-    const child = spawn(program, options, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CHROMATIC_CLI: FAKE, FAKE_DIR: dir, FAKE_MODE: mode } });
+    const child = spawn(program, options, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TERM: 'xterm-256color', NO_COLOR: undefined, NODE_DISABLE_COLORS: undefined, FORCE_COLOR: undefined, CHROMATIC_CLI: FAKE, FAKE_DIR: dir, FAKE_MODE: mode, ...env } });
     let output = '';
     child.stdout.on('data', data => output += data);
     child.stderr.on('data', data => output += data);
@@ -56,7 +56,8 @@ describe('chromatic-cart', { concurrency: true }, () => {
     test('--yes replaces the game', async () => {
         const { code, output, cart } = await run({ args: ['game.gbc', '--yes'] });
         assert.match(output, /now: +OLD\n.*with: NEW, 32 KB/);
-        assert.match(output, /Done\. NEW is on the cartridge/);
+        assert.match(output, /Writing NEW \(usually about 30 s\)\n[^]*Done\. NEW is on the cartridge/);
+        assert.doesNotMatch(output, /\x1b/);       // no timer or colours in a log file
         assert.equal(code, 0);
         assert.deepEqual(cart, NEW);
     });
@@ -109,8 +110,19 @@ describe('chromatic-cart', { concurrency: true }, () => {
         const { code, output, log } = await run({ args: ['reset'] });
         assert.match(output, /Done\. It is back/);
         assert.equal(code, 0);
-        assert.match(log, /reset-device --player 1 /);
+        assert.match(log, /reset-device /);
         assert.doesNotMatch(log, /write-homebrew/);
+    });
+    test('reset works while a game is streaming, though the player number changes', async () => {
+        const { code, output } = await run({ mode: 'streaming', args: ['reset'] });
+        assert.match(output, /Done\. It is back/);
+        assert.equal(code, 0);
+    });
+    for (const args of [['info'], ['game.gbc', '--yes'], ['game.gbc', '--try']]) test(`${args.join(' ')} leaves a streaming game alone`, async () => {
+        const { code, output, log } = await run({ mode: 'streaming', args });
+        assert.match(output, /streaming to the Chromatic/);
+        assert.equal(code, 1);
+        assert.match(log, /^(list-devices .*\n)+$/);
     });
     refuses('info and reset with anything else', { args: ['info', 'game.gbc'] }, /Use info on its own/);
     refuses('reset with no Chromatic', { mode: 'none', args: ['reset'] }, /No Chromatic found/);
@@ -153,6 +165,30 @@ describe('chromatic-cart', { concurrency: true }, () => {
             const { code, cart } = await run({ answer: 'y\\r' });
             assert.equal(code, 0);
             assert.deepEqual(cart, NEW);
+        });
+        test('counts the seconds while it writes', async () => {
+            const { code, output } = await run({ mode: 'slow', answer: 'y\\r' });
+            for (const text of ['0 s (usually about 30 s)', '1 s (usually about 30 s)', '2 s (usually about 30 s)', '2 s\r\nChecking']) assert.ok(output.includes(`\r\x1b[KWriting NEW... ${text}`), `${text} is missing from ${JSON.stringify(output)}`);
+            assert.equal(code, 0);
+        });
+        test('colours the question and the result', async () => {
+            const { output } = await run({ answer: 'y\\r' });
+            assert.match(output, /\x1b\[33mErase OLD\?[^\x1b]*\x1b\[39m \[y\/N\] /);
+            assert.match(output, /\x1b\[32mDone\. NEW is on/);
+        });
+        test('colours a problem red, but not the advice after it', async () => {
+            assert.match((await run({ mode: 'fail', answer: 'y\\r' })).output, /\x1b\[31mThe write failed[^\n]*\x1b\[39m\r\nThe cartridge may/);
+        });
+        test('NO_COLOR turns the colours off', async () => {
+            const { code, output } = await run({ answer: 'y\\r', env: { NO_COLOR: '1' } });
+            assert.doesNotMatch(output, /\x1b\[\d+m/);
+            assert.equal(code, 0);
+        });
+        test('makes no guess for a bigger game', async () => {
+            const { code, output } = await run({ game: rom('BIG', { bytes: 0x20000 }), answer: 'y\\r' });
+            assert.match(output, /Writing BIG\.\.\. 0 s/);
+            assert.doesNotMatch(output, /usually/);
+            assert.equal(code, 0);
         });
         for (const [key, answer] of Object.entries({ n: 'n\\r', Enter: '\\r', 'Ctrl-C': '\\003', 'Ctrl-D': '\\004' })) refuses(`${key} stops`, { answer }, /Stopped\. Nothing was erased/);
     });

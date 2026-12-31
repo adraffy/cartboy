@@ -17,12 +17,13 @@ It shows you what is on the cartridge and asks before erasing it.
   --yes            don't ask, just replace it
   --try [seconds]  play the game on the Chromatic without writing it (default 120)`;
 
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { existsSync, readFileSync, realpathSync, statSync } = require('node:fs');
 const { basename, delimiter, join, resolve } = require('node:path');
 const { createInterface } = require('node:readline/promises');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { styleText } = require('node:util');
 
 const TOOL = findTool();
 
@@ -36,6 +37,9 @@ function findTool() {
         return found && realpathSync(found);
     }
 }
+
+// Plain text when the output isn't a terminal, or when NO_COLOR is set.
+const color = (name, text, stream = process.stdout) => styleText(name, text, { stream });
 
 class Stop extends Error {}
 const stop = message => { throw new Stop(message); };
@@ -81,12 +85,35 @@ function readRom(file) {
 }
 
 // Runs one chromatic-cli command and gives back its JSON answer.
-function chromatic(...args) {
-    const run = spawnSync(process.execPath, [TOOL, ...args, '--yes', '--format', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+async function chromatic(...args) {
+    const run = spawn(process.execPath, [TOOL, ...args, '--yes', '--format', 'json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let answer = '', errors = '';
+    run.stdout.setEncoding('utf8').on('data', text => answer += text);
+    run.stderr.setEncoding('utf8').on('data', text => errors += text);
+    const status = await new Promise((done, fail) => run.on('close', done).on('error', fail));
     try {
-        return JSON.parse(run.stdout.trim().split('\n').pop());
+        return JSON.parse(answer.trim().split('\n').pop());
     } catch {
-        return { ok: false, error: { message: (run.stdout + run.stderr).trim() || `chromatic-cli stopped with exit code ${run.status}` } };
+        return { ok: false, error: { message: (answer + errors).trim() || `chromatic-cli stopped with exit code ${status}` } };
+    }
+}
+
+// Counts the seconds on one line while something slow runs. chromatic-cli doesn't
+// say how far it has got, so this can't be a progress bar.
+async function timed(text, hint, work) {
+    if (!process.stdout.isTTY) {
+        console.log(`${text}${hint}`);
+        return work;
+    }
+    const start = Date.now();
+    const show = note => process.stdout.write(`\r\x1b[K${text}... ${Math.floor((Date.now() - start) / 1000)} s${note}`);
+    show(hint);
+    const timer = setInterval(show, 1000, hint);
+    try {
+        return await work;
+    } finally {
+        clearInterval(timer);
+        show('\n');
     }
 }
 
@@ -97,28 +124,31 @@ const matches = (header, rom) => header?.header_checksum === 'valid'
 
 const reason = ({ error }) => `${error?.message ?? 'no reason given'}${error?.code ? ` (${error.code})` : ''}`;
 
-async function findPlayer() {
+// While a game streams to it, the Chromatic goes by another name and player number.
+const isStreaming = device => /streaming/i.test(device.player_function?.product ?? '');
+
+async function findChromatic() {
     let found;
     // While the Chromatic restarts it looks switched off, so give it a few seconds.
     for (let tries = 0; tries < 6; tries++) {
         if (tries) await sleep(1000);
-        found = chromatic('list-devices');
+        found = await chromatic('list-devices');
         if (!found.ok) stop(`Could not look for the Chromatic: ${reason(found)}`);
         if (found.result.devices.length || !found.result.unmatched.length) break;
     }
     const { result } = found;
     if (result.devices.length > 1) stop('More than one Chromatic is connected. Unplug the others first.');
-    if (result.devices.length) return result.devices[0].player;
+    if (result.devices.length) return result.devices[0];
     stop(result.unmatched.length ? 'The Chromatic is plugged in but switched off. Switch it on and try again.'
         : 'No Chromatic found. Plug it in with a USB-C data cable and switch it on.');
 }
 
 // Every command restarts the Chromatic. The next one fails until it has settled.
-async function waitForPlayer(player) {
+async function waitForRestart() {
     for (let seen = 0, tries = 0; tries < 40; tries++) {
         await sleep(1000);
-        const { ok, result } = chromatic('list-devices');
-        seen = ok && result.devices.some(device => device.player === player) ? seen + 1 : 0;
+        const { ok, result } = await chromatic('list-devices');
+        seen = ok && result.devices.length === 1 && !isStreaming(result.devices[0]) ? seen + 1 : 0;
         if (seen === 4) return true;
     }
     return false;
@@ -133,22 +163,22 @@ async function ask(question) {
     return /^y(es)?$/i.test(answer?.trim() ?? '');
 }
 
-async function tryOut(rom, player, seconds) {
+async function tryOut(rom, seconds) {
     console.log(`Playing ${rom.title} on the Chromatic for ${seconds} seconds. The cartridge is not touched.`);
-    const demo = chromatic('live-demo', rom.file, '--expect-sha256', rom.sha256, '--duration', `${seconds}`, '--no-save', '--player', `${player}`);
+    const demo = await chromatic('live-demo', rom.file, '--expect-sha256', rom.sha256, '--duration', `${seconds}`, '--no-save');
     if (!demo.ok) stop(`That did not work: ${reason(demo)}`);
-    console.log('Done.');
+    console.log(color('green', 'Done.'));
 }
 
-function readCartridge(player) {
+async function readCartridge() {
     console.log('Reading the cartridge. This restarts the Chromatic.');
-    const read = chromatic('detect-cart', '--all', '--player', `${player}`);
+    const read = await chromatic('detect-cart', '--all');
     if (!read.ok) stop(`Could not read the cartridge: ${reason(read)}\nNothing was erased. Take the cartridge out, put it back in and try again.`);
     return read.result.cartridge;
 }
 
-function showInfo(player) {
-    const { flash, header } = readCartridge(player);
+async function showInfo(player) {
+    const { flash, header } = await readCartridge();
     const rows = [
         ['Chromatic', `player ${player}`],
         ['Cartridge', flash ? `${size(flash.capacity_bytes)}, rewritable (${flash.make} ${flash.model})` : 'cannot be rewritten'],
@@ -163,19 +193,19 @@ function showInfo(player) {
             ['Save memory', !saves ? 'none' : ram_size?.bytes ? size(ram_size.bytes) : 'built in'],
         );
     } else rows.push(['Game', 'something unreadable']);
-    console.log(`\n${rows.map(([name, value]) => `  ${`${name}:`.padEnd(14)}${value}`).join('\n')}\n`);
+    console.log(`\n${rows.map(([name, value]) => `  ${color('cyan', `${name}:`.padEnd(14))}${value}`).join('\n')}\n`);
 }
 
-async function restart(player) {
+async function restart() {
     console.log('Restarting the Chromatic.');
-    const reset = chromatic('reset-device', '--player', `${player}`);
+    const reset = await chromatic('reset-device');
     if (!reset.ok) stop(`That did not work: ${reason(reset)}`);
-    if (!await waitForPlayer(player)) stop('The Chromatic did not come back. Switch it off and on.');
-    console.log('Done. It is back.');
+    if (!await waitForRestart()) stop('The Chromatic did not come back. Switch it off and on.');
+    console.log(color('green', 'Done. It is back.'));
 }
 
-async function load(rom, player, yes) {
-    const { flash, header } = readCartridge(player);
+async function load(rom, yes) {
+    const { flash, header } = await readCartridge();
     if (!flash) stop('This cartridge cannot be rewritten. Nothing was erased.');
     if (rom.bytes > flash.capacity_bytes) stop(`${rom.title} is ${size(rom.bytes)} and the cartridge only holds ${size(flash.capacity_bytes)}. Nothing was erased.`);
 
@@ -184,12 +214,18 @@ async function load(rom, player, yes) {
     const same = matches(header, rom);
     console.log(`\n  On the cartridge now:  ${old}${same ? ' (this same version)' : ''}`);
     console.log(`  Will be replaced with: ${rom.title}, ${size(rom.bytes)}\n`);
-    if (!rom.usualChip) console.log('Note: this game was made for a different kind of cartridge, so it may not run on this one.\n');
-    if (!yes && !await ask(`Erase ${old}? There is no way to get it back from the cartridge. [y/N] `)) stop('Stopped. Nothing was erased.');
+    if (!rom.usualChip) console.log(`${color('yellow', 'Note: this game was made for a different kind of cartridge, so it may not run on this one.')}\n`);
+    if (!yes && !await ask(`${color('yellow', `Erase ${old}? There is no way to get it back from the cartridge.`)} [y/N] `)) {
+        console.log('Stopped. Nothing was erased.');
+        process.exitCode = 1;
+        return;
+    }
 
-    if (!await waitForPlayer(player)) stop('The Chromatic did not come back after restarting. Nothing was erased. Switch it off and on, then try again.');
-    console.log(`Writing ${rom.title}. This takes half a minute or more. Don't unplug the Chromatic or switch it off.`);
-    const write = chromatic('write-homebrew', rom.file, '--expect-sha256', rom.sha256, '--player', `${player}`);
+    if (!await waitForRestart()) stop('The Chromatic did not come back after restarting. Nothing was erased. Switch it off and on, then try again.');
+    console.log(color('yellow', 'Don\'t unplug the Chromatic or switch it off.'));
+    // Only games up to 64 KB have been timed.
+    const write = await timed(`Writing ${rom.title}`, rom.bytes <= 0x10000 ? ' (usually about 30 s)' : '',
+        chromatic('write-homebrew', rom.file, '--expect-sha256', rom.sha256));
     if (!write.ok) {
         const { code = '', message = '', details } = write.error ?? {};
         if (/developer.mode/i.test(code + message)) stop('This computer is not activated for writing cartridges. Open ModRetro\'s Chromatic Firmware Updater,\npress Cmd-I (Ctrl-I on Windows), enter the code that came with the Chromatic, quit the updater and try again.');
@@ -197,11 +233,11 @@ async function load(rom, player, yes) {
     }
 
     console.log('Checking the cartridge.');
-    await waitForPlayer(player);
-    const after = chromatic('detect-cart', '--all', '--player', `${player}`);
+    await waitForRestart();
+    const after = await chromatic('detect-cart', '--all');
     if (!after.ok) stop(`The write finished, but the cartridge could not be read back to check it: ${reason(after)}`);
     if (!matches(after.result.cartridge.header, rom)) stop('The cartridge does not match the game. Run the same command again.');
-    console.log(`Done. ${rom.title} is on the cartridge, and you can unplug the Chromatic.`);
+    console.log(color('green', `Done. ${rom.title} is on the cartridge, and you can unplug the Chromatic.`));
 }
 
 async function main() {
@@ -210,13 +246,18 @@ async function main() {
     if (!TOOL || !existsSync(TOOL)) stop('ModRetro\'s chromatic-cli is missing. Install it with:\n  npm install --global @modretro/chromatic-cli@1.2.1');
     if (rom && !options.yes && !options.seconds && !process.stdin.isTTY) stop('Run this in a terminal so it can ask before erasing, or add --yes.');
     if (spawnSync('pgrep', ['-f', '/Contents/MacOS/(ChromaticFirmwareUpdater|MRUpdater)']).status === 0) stop('Quit the Chromatic Firmware Updater first. It keeps the USB connection busy.');
-    const player = await findPlayer();
-    if (options.command === 'info') showInfo(player);
-    else if (options.command === 'reset') await restart(player);
-    else await (options.seconds ? tryOut(rom, player, options.seconds) : load(rom, player, options.yes));
+    const device = await findChromatic();
+    if (options.command !== 'reset' && isStreaming(device)) stop('A game is streaming to the Chromatic, and this would cut it off. Stop that first.\nIf nothing is streaming, run "chromatic-cart reset" and try again.');
+    if (options.command === 'info') await showInfo(device.player);
+    else if (options.command === 'reset') await restart();
+    else await (options.seconds ? tryOut(rom, options.seconds) : load(rom, options.yes));
 }
 
 main().catch(error => {
-    console.error(error instanceof Stop ? error.message : error);
+    if (error instanceof Stop) {
+        // Red for what went wrong, but not for the help or advice after it.
+        const [problem, ...rest] = error.message.split('\n');
+        console.error([error.message === HELP ? problem : color('red', problem, process.stderr), ...rest].join('\n'));
+    } else console.error(error);
     process.exitCode = 1;
 });
