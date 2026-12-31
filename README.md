@@ -1,19 +1,18 @@
 # cartboy
 
-Put a Game Boy game you made onto the rewritable cartridge in a [ModRetro Chromatic](https://modretro.com/), with one command:
+Put your own Game Boy games on the rewritable cartridge in a ModRetro Chromatic, with one command:
 
 ```bash
 cartboy path/to/game.gbc
 ```
 
-It checks the file, shows what is on the cartridge, asks before erasing it, writes the game, and checks the result.
-
-This is an unofficial tool, not made or endorsed by ModRetro. The writing itself is done by ModRetro's own [`chromatic-cli`](https://www.npmjs.com/package/@modretro/chromatic-cli), which is closed source and has its own terms. Use it for homebrew you made or have the right to use.
+> [!NOTE]
+> This is unofficial, and not made or endorsed by ModRetro. It runs their [`chromatic-cli`](https://www.npmjs.com/package/@modretro/chromatic-cli), which is closed source and has its own terms. Only load games you made or have the right to use.
 
 ## Requirements
 
-- A Chromatic with a rewritable Codex cartridge, and a USB-C data cable
-- The activation code that came with it, to write cartridges
+- [ModRetro Chromatic: Codex Edition](https://openai.com/supply/co-lab/chromatic/), which comes with the rewritable cartridge and an activation code
+- A USB-C data cable
 - Node 22.13+ or [Bun](https://bun.sh) (without Node, type `bunx cartboy`)
 
 It has been used on macOS with an Apple chip. Linux and Windows are untested.
