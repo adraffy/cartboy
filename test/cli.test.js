@@ -54,6 +54,12 @@ const refuses = (name, options, message) => test(name, async () => {
 });
 
 describe('cartboy', { concurrency: true }, () => {
+    for (const [kilobytes, time] of [[64, 'usually about 30 s'], [128, 'probably under 2 minutes'], [2048, 'usually about 2 minutes'], [4096, 'probably over 2 minutes']])
+        test(`a ${kilobytes} KB game is ${time}`, async () => {
+            const { code, output } = await run({ game: rom('BIG', { bytes: kilobytes << 10 }), args: ['game.gbc', '--yes'] });
+            assert.ok(output.includes(`Writing BIG (${time})\n`), output);
+            assert.equal(code, 0);
+        });
     test('--yes replaces the game', async () => {
         const { code, output, cart } = await run({ args: ['game.gbc', '--yes'] });
         assert.match(output, /now: +OLD\n.*with: NEW, 32 KB/);
@@ -282,12 +288,6 @@ describe('cartboy', { concurrency: true }, () => {
         test('NO_COLOR turns the colors off', async () => {
             const { code, output } = await run({ answer: 'y\\r', env: { NO_COLOR: '1' } });
             assert.doesNotMatch(output, /\x1b\[\d+m/);
-            assert.equal(code, 0);
-        });
-        test('makes no guess for a bigger game', async () => {
-            const { code, output } = await run({ game: rom('BIG', { bytes: 0x20000 }), answer: 'y\\r' });
-            assert.match(output, /Writing BIG\.\.\. 0 s/);
-            assert.doesNotMatch(output, /usually/);
             assert.equal(code, 0);
         });
         const activate = answer => run({ args: ['activate'], answer });

@@ -177,6 +177,11 @@ async function chromatic(...args) {
     }
 }
 
+// Writing 64 KB took 31 s. Loading 2 MB took 124 s with the checks before and after, so the
+// writing was a bit under 2 minutes. Other sizes are a guess from those two.
+const writeTime = bytes => bytes <= 0x10000 ? 'usually about 30 s' : bytes < 0x200000 ? 'probably under 2 minutes'
+    : bytes === 0x200000 ? 'usually about 2 minutes' : 'probably over 2 minutes';
+
 // Counts the seconds on one line while something slow runs. chromatic-cli doesn't
 // say how far it has got, so this can't be a progress bar.
 async function timed(text, hint, work) {
@@ -346,8 +351,7 @@ async function load(rom, yes) {
 
     if (!await waitForRestart()) stop('The Chromatic did not come back after restarting. Nothing was erased. Switch it off and on, then try again.');
     console.log(color('yellow', 'Don\'t unplug the Chromatic or switch it off.'));
-    // Only games up to 64 KB have been timed.
-    const write = await timed(`Writing ${rom.title}`, rom.bytes <= 0x10000 ? ' (usually about 30 s)' : '',
+    const write = await timed(`Writing ${rom.title}`, ` (${writeTime(rom.bytes)})`,
         chromatic('write-homebrew', rom.file, '--expect-sha256', rom.sha256));
     if (!write.ok) {
         const { code = '', message = '', details } = write.error ?? {};
